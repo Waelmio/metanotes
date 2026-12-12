@@ -1,0 +1,2 @@
+# The round-trip corpus must keep its exact bytes (CRLF lines, lone CR, no final newline).
+**/testdata/** -text

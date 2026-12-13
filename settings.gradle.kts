@@ -17,4 +17,8 @@ dependencyResolutionManagement {
 rootProject.name = "metanotes"
 
 include(":editor-core")
+include(":editor-ui")
 include(":editor-test-app")
+include(":backend")
+include(":app")
+include(":fake-server")

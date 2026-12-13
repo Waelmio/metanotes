@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only, and only the phone's built-in certificate authorities: certificate authorities added to the
+     phone by hand are not trusted (decided 2026-12-13). A self-signed server is trusted only through the
+     app's own "Trust this certificate" screen (Step 6). The debug build adds the fake server's authority
+     (src/debug/res/xml). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The formatting bar above the keyboard -->
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_heading">Heading</string>
+    <string name="editor_bold">Bold</string>
+    <string name="editor_italic">Italic</string>
+    <string name="editor_bulleted_list">Bulleted list</string>
+    <string name="editor_checklist">Checklist</string>
+    <string name="editor_more_formatting">More formatting</string>
+    <string name="editor_back_to_keyboard">Back to keyboard</string>
+
+    <!-- The formatting panel in the keyboard's place -->
+    <string name="editor_formatting">Formatting</string>
+    <string name="editor_h1">H1</string>
+    <string name="editor_h2">H2</string>
+    <string name="editor_h3">H3</string>
+    <string name="editor_strike">Strike</string>
+    <string name="editor_link">Link</string>
+    <string name="editor_code">Code</string>
+    <string name="editor_quote">Quote</string>
+    <string name="editor_numbered_list">1. List</string>
+    <string name="editor_indent">Indent</string>
+    <string name="editor_outdent">Outdent</string>
+    <string name="editor_divider">Divider</string>
+    <string name="editor_table">Table</string>
+    <string name="editor_formatting_note">Table inserts a grid with Row and Column buttons. To see every symbol as plain text, use Full text mode in the ⋮ menu.</string>
+</resources>

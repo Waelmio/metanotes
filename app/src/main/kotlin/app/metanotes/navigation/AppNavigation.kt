@@ -1,0 +1,175 @@
+package app.metanotes.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import app.metanotes.ui.conflict.ConflictScreen
+import app.metanotes.ui.editor.NoteEditorScreen
+import app.metanotes.ui.home.NotesHomeScreen
+import app.metanotes.ui.search.SearchScreen
+import app.metanotes.ui.settings.LicencesScreen
+import app.metanotes.ui.settings.SettingsScreen
+import app.metanotes.ui.syncstatus.SyncStatusScreen
+import app.metanotes.ui.login.LoginMode
+import app.metanotes.ui.login.LoginScreen
+import app.metanotes.ui.setup.SetupScreen
+import kotlinx.serialization.Serializable
+
+/** The screens. Each is a key on the back stack; the stack is kept when Android stops and restores the app. */
+@Serializable
+data object NotesHome : NavKey
+
+/** A note in the editor. The note exists in the database before the editor opens (a new note is made by +). */
+@Serializable
+data class NoteEditor(val noteId: Long) : NavKey
+
+@Serializable
+data object Settings : NavKey
+
+/** Search across the notes (opened from the home's search bar). */
+@Serializable
+data object SearchPage : NavKey
+
+/** The licence and the open-source libraries (from Settings, About). */
+@Serializable
+data object Licences : NavKey
+
+/** Sync status, a full page reached from Settings (and from the home's banner). */
+@Serializable
+data object SyncStatusPage : NavKey
+
+/** The conflict screen for one conflict copy (the phone's version; its note holds the server's). */
+@Serializable
+data class Conflict(val copyId: Long) : NavKey
+
+/** The first screen while there is no account: "Sync with Nextcloud" or "Use without a server". */
+@Serializable
+data object SetupStart : NavKey
+
+/** The login: a new Nextcloud account (from no notes, or uploading the notes kept on this phone), or logging in again. */
+@Serializable
+data class Login(val mode: LoginMode) : NavKey
+
+/**
+ * Opens a screen. A screen already on the stack is gone back to rather than opened twice (note → its copy →
+ * "Open note" returns to the note), so the stack never holds the same key twice.
+ */
+internal fun NavBackStack<NavKey>.open(key: NavKey) {
+    val at = lastIndexOf(key)
+    if (at < 0) add(key) else while (size > at + 1) removeAt(lastIndex)
+}
+
+/**
+ * Closes [key]'s screen if it is the one on top. Never removes the last entry: Navigation 3 refuses an empty
+ * stack ("NavDisplay backstack cannot be empty"), which was seen once in Step 4 when a late callback (Delete
+ * finishing after Back) closed a screen that was already gone.
+ */
+internal fun NavBackStack<NavKey>.close(key: NavKey) {
+    if (size > 1 && lastOrNull() == key) removeAt(lastIndex)
+}
+
+/** Back from whatever is on top, never emptying the stack. */
+internal fun NavBackStack<NavKey>.back() {
+    if (size > 1) removeAt(lastIndex)
+}
+
+/** Puts [key] in place of [current] (the conflict screen hands over to the note's editor). */
+internal fun NavBackStack<NavKey>.replace(current: NavKey, key: NavKey) {
+    close(current)
+    open(key)
+}
+
+@Composable
+fun AppNavigation(root: RootViewModel = hiltViewModel()) {
+    val state by root.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        RootState.Loading -> Unit
+        RootState.NoAccount -> SetupNavigation(root)
+        is RootState.Ready -> NotesNavigation()
+    }
+}
+
+/** Setup while there is no account. Once an account exists, [AppNavigation] shows the notes instead. */
+@Composable
+private fun SetupNavigation(root: RootViewModel) {
+    val backStack = rememberNavBackStack(SetupStart)
+    NavDisplay(
+        backStack = backStack,
+        onBack = { backStack.back() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<SetupStart> { SetupScreen(onUseLocal = root::useLocal, onConnect = { backStack.open(Login(LoginMode.NEW)) }) }
+            entry<Login> { key -> LoginScreen(key.mode, onClose = { backStack.close(key) }) }
+        },
+    )
+}
+
+@Composable
+private fun NotesNavigation() {
+    val backStack = rememberNavBackStack(NotesHome)
+    NavDisplay(
+        backStack = backStack,
+        onBack = { backStack.back() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<NotesHome> {
+                NotesHomeScreen(
+                    onOpenNote = { backStack.open(NoteEditor(it)) },
+                    onOpenSettings = { backStack.open(Settings) },
+                    onOpenSyncStatus = { backStack.open(SyncStatusPage) },
+                    onOpenSearch = { backStack.open(SearchPage) },
+                )
+            }
+            entry<SearchPage> { key ->
+                SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) })
+            }
+            entry<Licences> { key -> LicencesScreen(onBack = { backStack.close(key) }) }
+            entry<NoteEditor> { key ->
+                NoteEditorScreen(
+                    key.noteId,
+                    onBack = { backStack.close(key) },
+                    onOpenNote = { backStack.open(NoteEditor(it)) },
+                    onReview = { backStack.open(Conflict(it)) },
+                )
+            }
+            entry<Settings> { key ->
+                SettingsScreen(
+                    onBack = { backStack.close(key) },
+                    onOpenSyncStatus = { backStack.open(SyncStatusPage) },
+                    onSyncWithNextcloud = { backStack.open(Login(LoginMode.NEW)) },
+                    onOpenLicences = { backStack.open(Licences) },
+                )
+            }
+            entry<Login> { key -> LoginScreen(key.mode, onClose = { backStack.close(key) }) }
+            entry<SyncStatusPage> { key ->
+                SyncStatusScreen(
+                    onBack = { backStack.close(key) },
+                    onLogInAgain = { backStack.open(Login(LoginMode.RELOGIN)) },
+                    onReview = { backStack.open(Conflict(it)) },
+                    onOpenNote = { backStack.open(NoteEditor(it)) },
+                )
+            }
+            entry<Conflict> { key ->
+                ConflictScreen(
+                    key.copyId,
+                    onBack = { backStack.close(key) },
+                    onDone = { note -> if (note == null) backStack.close(key) else backStack.replace(key, NoteEditor(note)) },
+                )
+            }
+        },
+    )
+}

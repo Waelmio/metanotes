@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Login, setup and log out (Phase 2 Step 6). -->
+<resources>
+    <!-- "Sync with Nextcloud": the address page -->
+    <string name="login_title">Sync with Nextcloud</string>
+    <string name="login_text">Type your Nextcloud\'s address. You then log in on its own page in your browser.</string>
+    <string name="login_server_address">Server address</string>
+    <string name="login_https_hint">https:// is added for you. Plain http is refused.</string>
+    <string name="login_with_app_password">Log in with an app password</string>
+    <string name="login_connect">Connect</string>
+    <string name="login_checking">Checking the server…</string>
+    <string name="login_in_browser">Log in with the browser</string>
+    <string name="relogin_title">Log in again</string>
+    <string name="relogin_text">The app password for %1$s on %2$s no longer works. Log in again to carry on syncing. Your notes stay on this phone meanwhile.</string>
+
+    <!-- Browser approval (Login Flow v2) -->
+    <string name="browser_card_title">Connect to your account</string>
+    <string name="browser_card_text">An Android app wants access to your account.</string>
+    <string name="browser_card_grant">Grant access</string>
+    <string name="browser_title">Approve in your browser</string>
+    <string name="browser_text">Log in on your Nextcloud page and tap Grant access. Your password stays in the browser.</string>
+    <string name="browser_text_revoke">This app gets its own app password. You can revoke it any time in Nextcloud under Settings, Security.</string>
+    <string name="browser_self_signed">Your browser doesn\'t know the certificate you approved here, so it may warn you about it. Check the fingerprint there too before you go on.</string>
+    <string name="browser_waiting">Waiting for approval…</string>
+    <string name="browser_offline">No answer from the server at the moment. Still trying…</string>
+    <string name="browser_again">Open the browser again</string>
+
+    <!-- App password page and QR code -->
+    <string name="app_password_title">Log in with an app password</string>
+    <string name="app_password_text">In Nextcloud, open Settings, Security and create an app password. Scan its QR code, or type the details here.</string>
+    <string name="scan_qr">Scan QR code</string>
+    <string name="login_user">User name</string>
+    <string name="login_app_password">App password</string>
+    <string name="login_log_in">Log in</string>
+    <string name="scan_point">Point the camera at the QR code</string>
+    <string name="scan_text">In Nextcloud, open Settings, Security and show the app password QR code. It fills in the server, your login and an app password.</string>
+    <string name="scan_picture">Read it from a picture</string>
+    <string name="scan_type_in">Type it in instead</string>
+
+    <!-- Connected -->
+    <string name="connected_as">Connected as %1$s</string>
+    <string name="connected_title">Set up</string>
+    <string name="connected_notes">Notes</string>
+    <string name="connected_found">Found</string>
+    <string name="connected_api">Notes app with API %1$s</string>
+    <plurals name="connected_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <string name="connected_folder">Folder “%1$s”, new files end in %2$s</string>
+    <string name="connected_server">Your notes sync with %1$s.</string>
+    <string name="connected_start">Start</string>
+    <plurals name="upload_title">
+        <item quantity="one">Upload your note to Nextcloud?</item>
+        <item quantity="other">Upload your %1$d notes to Nextcloud?</item>
+    </plurals>
+    <string name="upload_text">They become Nextcloud notes, next to the notes already there. This phone then keeps one set of notes: the one on Nextcloud.</string>
+    <string name="upload">Upload</string>
+    <string name="upload_cancel">Cancel login</string>
+
+    <!-- Problems -->
+    <string name="login_certificate_refused">The server\'s certificate was not trusted, so nothing was sent to it.</string>
+    <string name="login_no_nextcloud">No Nextcloud found at this address. Check it (for example cloud.example.org, or example.org/nextcloud if Nextcloud is in a folder).</string>
+    <string name="login_no_browser">No browser found on this phone. Log in with an app password instead.</string>
+    <string name="login_expired">The browser login was not approved within 20 minutes. Connect again to start over.</string>
+    <string name="login_camera_denied">The camera can\'t be used without permission. Read the code from a picture, or allow the camera in the phone\'s settings.</string>
+    <string name="login_wrong_account">This login is for another account. This phone\'s notes belong to %1$s.</string>
+    <string name="qr_not_login">This QR code isn\'t a Nextcloud login code.</string>
+    <string name="qr_incomplete">This Nextcloud login code is missing a part. Make a new one in Nextcloud.</string>
+    <string name="qr_none_in_picture">No QR code found in this picture.</string>
+
+    <!-- Certificate -->
+    <string name="cert_title">Certificate not trusted</string>
+    <string name="cert_text">%1$s uses a certificate Android does not know, for example a self-signed one. Only continue if this fingerprint matches the one on your server.</string>
+    <string name="cert_changed_title">Certificate changed</string>
+    <string name="cert_changed_text">%1$s now shows another certificate than the one you approved. That happens when the server gets a new certificate, but it can also mean someone is in between. Only continue if this fingerprint matches the one on your server.</string>
+    <string name="cert_issued">Issued to %1$s · valid until %2$s</string>
+    <string name="cert_issued_by">Issued by %1$s</string>
+    <string name="cert_before">Approved before: %1$s</string>
+    <string name="cert_trust">Trust this certificate</string>
+
+    <!-- Local network (Android 17's "Nearby devices") -->
+    <string name="local_network_title">Your server is on your home network</string>
+    <string name="local_network_text">To reach it, Android asks you to allow “Nearby devices”. metanotes uses this only to connect to your server, nothing else.</string>
+    <string name="local_network_continue">Continue</string>
+
+    <!-- Settings: account and log out -->
+    <string name="account_sync_with_nextcloud">Sync with Nextcloud</string>
+    <string name="account_where">%1$s · Notes API %2$s</string>
+    <string name="log_out_revoke">Log out and revoke app password</string>
+    <string name="logout_title">Log out of %1$s?</string>
+    <string name="logout_text">metanotes asks Nextcloud to delete its app password. Your notes on the server stay there.</string>
+    <plurals name="logout_waiting">
+        <item quantity="one">%1$d change hasn\'t reached the server yet.</item>
+        <item quantity="other">%1$d changes haven\'t reached the server yet.</item>
+    </plurals>
+    <string name="logout_keep">Keep the notes on this phone, as notes without a server</string>
+    <string name="logout_remove">Remove the notes from this phone</string>
+    <plurals name="logout_lost">
+        <item quantity="one">The change not sent yet is lost.</item>
+        <item quantity="other">The %1$d changes not sent yet are lost.</item>
+    </plurals>
+    <string name="logout_failed">The app password could not be deleted: %1$s. You can delete it yourself in Nextcloud under Settings, Security (it is named “metanotes”).</string>
+    <string name="logout_not_app_password">This login used your account\'s own password, not an app password, so there is nothing for Nextcloud to delete.</string>
+    <string name="logout_anyway">Log out anyway</string>
+    <string name="logging_out">Logging out…</string>
+
+    <!-- Sync status: certificate -->
+    <string name="issue_certificate_title">The server\'s certificate isn\'t trusted</string>
+    <string name="issue_certificate_text">It is not the certificate you approved, or Android doesn\'t know it. Nothing is sent until you check it.</string>
+    <string name="issue_check_certificate">Check certificate</string>
+    <string name="cert_check_failed">Could not check the certificate: %1$s.</string>
+</resources>

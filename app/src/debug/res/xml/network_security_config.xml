@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only (this file replaces the main one): also trust the fake server's certificate authority,
+     made on this PC by ./gradlew :fake-server:makeCa and copied in by the build (fake_server_ca.pem).
+     <debug-overrides> is Android's standard switch that only works in debuggable builds; release builds
+     never contain this file or the certificate. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/fake_server_ca" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

@@ -1,4 +1,4 @@
-// The editor test app: a throwaway Android app that compares two live Markdown editors.
+// The editor test app: the editor's workbench, with test notes, a round-trip check and Save to file.
 // Kotlin support is built into the Android Gradle Plugin 9, so no kotlin-android plugin is applied.
 plugins {
     alias(libs.plugins.android.application)
@@ -44,6 +44,7 @@ android {
 
 dependencies {
     implementation(project(":editor-core"))
+    implementation(project(":editor-ui"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.compose.bom))

@@ -6,3 +6,6 @@ local.properties
 .idea/
 *.iml
 captures/
+
+# The fake server's certificate authority (its private key stays on this PC).
+fake-server/local/

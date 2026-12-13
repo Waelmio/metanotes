@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings (Step 8), as in the mockup -->
+    <string name="settings_sync_background">Sync in background</string>
+    <string name="settings_every_15">Every 15 min</string>
+    <string name="settings_every_hour">Every hour</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_background_help">Your own changes are sent a few seconds after you make them, whatever you choose here.</string>
+    <string name="settings_wifi_only">Only on Wi-Fi</string>
+    <string name="settings_wifi_only_help">For the sync in background</string>
+    <string name="settings_notes">Notes</string>
+    <string name="settings_start_view">Start view</string>
+    <string name="settings_grid">Grid</string>
+    <string name="settings_list">List</string>
+    <string name="settings_symbols">Markdown symbols</string>
+    <string name="settings_symbols_current">Current line only</string>
+    <string name="settings_symbols_always">Always (Full text mode)</string>
+    <string name="settings_symbols_help">Current line only: the symbols (# ** - [ ]) show on the line with the cursor; elsewhere you see the formatting. Always: every note opens in Full text mode. Either way, the ⋮ menu of a note switches.</string>
+    <string name="settings_server_folder">Notes folder on server</string>
+    <string name="settings_server_folder_help">The folder in your Nextcloud files where the notes are kept, and the ending of new note files. Nextcloud doesn\'t move notes: after a change of folder, this app shows the notes of the new folder; the notes of the old one stay there, on the server.</string>
+    <string name="settings_folder_name">Folder</string>
+    <string name="settings_file_ending">New notes end in</string>
+    <plurals name="settings_folder_waiting">
+        <item quantity="one">1 change still waits to be sent. Sync first, then change the folder.</item>
+        <item quantity="other">%d changes still wait to be sent. Sync first, then change the folder.</item>
+    </plurals>
+    <string name="settings_folder_failed">Not changed: %1$s.</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_wallpaper">Colours from wallpaper</string>
+    <string name="settings_about">About</string>
+    <string name="settings_licences">Licence and open-source libraries</string>
+    <string name="save">Save</string>
+
+    <!-- Licences page -->
+    <string name="licences_title">Licence and libraries</string>
+    <string name="licences_app">metanotes is free software under the Apache License 2.0. It keeps your notes on your phone and on your own Nextcloud: no analytics, no trackers, no Google services.</string>
+    <string name="licences_libraries">Open-source libraries in this app</string>
+    <string name="licences_apache">Apache License 2.0</string>
+    <string name="licences_bsd2">BSD 2-Clause License</string>
+</resources>

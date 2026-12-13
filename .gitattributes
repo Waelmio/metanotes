@@ -1,2 +1,8 @@
 # The round-trip corpus must keep its exact bytes (CRLF lines, lone CR, no final newline).
 **/testdata/** -text
+# Shell scripts keep Unix line endings on every checkout (Windows git turns text into CRLF otherwise),
+# so ./gradlew still runs on Linux and macOS.
+gradlew text eol=lf
+*.sh text eol=lf
+# Windows batch files need CRLF.
+*.bat text eol=crlf

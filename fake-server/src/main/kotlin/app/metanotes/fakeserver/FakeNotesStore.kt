@@ -35,6 +35,9 @@ enum class ApiLevel(val header: String?) {
     /** Notes 4.12+: everything this app needs. */
     CURRENT("0.2, 1.4"),
 
+    /** Notes 4.1 to 4.12.2 (API 1.3): everything except pictures. */
+    NO_PICTURES("0.2, 1.3"),
+
     /** An old Notes app (API 1.1): no settings, no chunks, no ETags. */
     OLD("0.2, 1.1"),
 
@@ -49,6 +52,15 @@ enum class ApiLevel(val header: String?) {
 class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis() / 1000 }) {
     private val notes = sortedMapOf<Long, FakeNote>()
     private var nextId = 1L
+
+    /**
+     * Files next to the notes (pictures), by their path inside the notes folder, for example
+     * `Home/.attachments.2/IMG_1.jpg` or, uploaded by an old Notes app, `Home/d8ae….jpg`.
+     */
+    private val files = sortedMapOf<String, ByteArray>()
+
+    /** Behave like Notes 6.0 and older: uploads go next to the note under a random name, and can't be deleted. */
+    @Volatile var oldPictureNames = false
 
     /** Notes whose file is locked: writing them answers 423 (reading still works, like a file being edited elsewhere). */
     private val lockedIds = mutableSetOf<Long>()
@@ -85,12 +97,16 @@ class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis(
         val title = if (changed.content != old.content || cat != old.category) uniqueTitle(titleOf(changed.content), cat, id) else changed.title
         val n = changed.copy(id = id, category = cat, title = title, modified = maxOf(clock(), old.modified))
         notes[id] = n
+        moveAttachments(id, old.category, cat)
         return n
     }
 
     @Synchronized fun delete(id: Long): Boolean {
         lockedIds.remove(id)
-        return notes.remove(id) != null
+        val old = notes.remove(id) ?: return false
+        // Like Notes: the note's attachment folder goes with it.
+        files.keys.removeAll { it.startsWith(folderOf(old.category) + attachmentFolder(id) + "/") }
+        return true
     }
 
     @Synchronized fun isLocked(id: Long) = id in lockedIds
@@ -131,6 +147,7 @@ class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis(
             modified = maxOf(clock(), old.modified),
         )
         notes[id] = n
+        moveAttachments(id, old.category, newCat)
         return WriteOutcome.Done(n)
     }
 
@@ -141,6 +158,91 @@ class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis(
         if (id in lockedIds) return WriteOutcome.Locked
         delete(id)
         return WriteOutcome.Done(null)
+    }
+
+    // ---- pictures (Notes API 1.4 attachments) ----
+
+    /** How an attachment call ended. */
+    sealed interface FileOutcome {
+        data class Stored(val path: String) : FileOutcome
+        data class Found(val bytes: ByteArray, val name: String) : FileOutcome
+        data object Deleted : FileOutcome
+        data object NoteNotFound : FileOutcome
+        data object FileNotFound : FileOutcome
+        data object BadName : FileOutcome
+        data object ReadOnly : FileOutcome
+        data object NotSupported : FileOutcome
+    }
+
+    /**
+     * `POST /attachment/{id}`. Notes 6.1: into `.attachments.<id>/` with the name kept, " (1)" added when taken.
+     * With [oldPictureNames]: next to the note under a random name. Returns the path relative to the note's folder.
+     */
+    @Synchronized fun upload(id: Long, fileName: String, bytes: ByteArray): FileOutcome {
+        val n = notes[id] ?: return FileOutcome.NoteNotFound
+        val name = fileName.trim()
+        if (name.isEmpty() || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it < ' ' }) return FileOutcome.BadName
+        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }
+        val base = folderOf(n.category)
+        val relative = if (oldPictureNames) {
+            md5("$id|$name|${System.nanoTime()}") + ext
+        } else {
+            val stem = if (ext.isEmpty()) name else name.removeSuffix(ext)
+            var candidate = name
+            var i = 1
+            while (files.containsKey(base + attachmentFolder(id) + "/" + candidate)) candidate = "$stem (${i++})$ext"
+            attachmentFolder(id) + "/" + candidate
+        }
+        files[base + relative] = bytes
+        return FileOutcome.Stored(relative)
+    }
+
+    /** `GET /attachment/{id}?path=…`: any file, relative to the note's folder (like the real one). */
+    @Synchronized fun download(id: Long, path: String): FileOutcome {
+        val n = notes[id] ?: return FileOutcome.NoteNotFound
+        val full = resolve(folderOf(n.category), path) ?: return FileOutcome.FileNotFound
+        val bytes = files[full] ?: return FileOutcome.FileNotFound
+        return FileOutcome.Found(bytes, full.substringAfterLast('/'))
+    }
+
+    /** `DELETE /attachment/{id}?path=…`: only from the note's own attachment folder (the name is all that counts). */
+    @Synchronized fun deleteFile(id: Long, path: String): FileOutcome {
+        if (oldPictureNames) return FileOutcome.NotSupported
+        val n = notes[id] ?: return FileOutcome.NoteNotFound
+        if (n.readonly) return FileOutcome.ReadOnly
+        val key = folderOf(n.category) + attachmentFolder(id) + "/" + path.substringAfterLast('/')
+        return if (files.remove(key) != null) FileOutcome.Deleted else FileOutcome.FileNotFound
+    }
+
+    /** For the control page and tests: every file with its size. */
+    @Synchronized fun allFiles(): Map<String, Int> = files.mapValues { it.value.size }
+
+    @Synchronized fun fileBytes(fullPath: String): ByteArray? = files[fullPath]
+
+    @Synchronized fun removeFile(fullPath: String) {
+        files.remove(fullPath)
+    }
+
+    private fun moveAttachments(id: Long, from: String, to: String) {
+        if (from == to) return
+        val old = folderOf(from) + attachmentFolder(id) + "/"
+        val new = folderOf(to) + attachmentFolder(id) + "/"
+        for (k in files.keys.filter { it.startsWith(old) }) files[new + k.removePrefix(old)] = files.remove(k)!!
+    }
+
+    private fun folderOf(category: String) = if (category.isEmpty()) "" else "$category/"
+
+    /** `base` + a relative path with `.` and `..` resolved; null if it leaves the notes folder. */
+    private fun resolve(base: String, path: String): String? {
+        val parts = ArrayList(base.split('/').filter { it.isNotEmpty() })
+        for (p in path.split('/')) {
+            when (p) {
+                "", "." -> Unit
+                ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
+                else -> parts.add(p)
+            }
+        }
+        return parts.joinToString("/")
     }
 
     @Synchronized fun logRequest(line: String) {
@@ -161,6 +263,7 @@ class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis(
 
     @Synchronized fun clear() {
         notes.clear()
+        files.clear()
         lockedIds.clear()
     }
 
@@ -187,6 +290,8 @@ class FakeNotesStore(private val clock: () -> Long = { System.currentTimeMillis(
         /** Like Nextcloud: the first line, without Markdown heading marks, at most 100 characters. */
         fun titleOf(content: String): String =
             content.lineSequence().map { it.trim().trimStart('#').trim() }.firstOrNull { it.isNotEmpty() }?.take(100) ?: "New note"
+
+        fun attachmentFolder(id: Long) = ".attachments.$id"
 
         fun tidyCategory(c: String) = c.split('/').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("/")
 

@@ -38,6 +38,86 @@ class NextcloudNotesApiTest {
 
     private val versions = "X-Notes-API-Versions" to "0.2, 1.3, 1.4"
 
+    // ---- pictures (attachments, API 1.4) ----
+
+    @Test fun picturesNeedApi14() {
+        assertTrue(ServerInfo("1.4", null, null).picturesSupported)
+        assertTrue(ServerInfo.supportsPictures("1.10"))
+        assertFalse(ServerInfo.supportsPictures("1.3"))
+        assertFalse(ServerInfo.supportsPictures(null))
+        assertFalse(ServerInfo.supportsPictures("garbage"))
+    }
+
+    @Test fun uploadSendsTheFileAsMultipartAndReturnsTheServersPath() = runBlocking {
+        val file = kotlin.io.path.createTempFile("pic", ".jpg").toFile().apply { writeBytes(ByteArray(200_000) { (it % 251).toByte() }) }
+        answer(200, """{"filename":".attachments.12/IMG_1 (1).jpg"}""", versions)
+        val seen = mutableListOf<Long>()
+        val path = api().uploadAttachment("12", "IMG_1.jpg", "image/jpeg", file) { sent, total ->
+            assertEquals(200_000L, total)
+            seen += sent
+        }
+        assertEquals(".attachments.12/IMG_1 (1).jpg", path)
+        assertEquals(200_000L, seen.last())
+        assertTrue(seen.size > 2, "progress is told in pieces")
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/index.php/apps/notes/api/v1/attachment/12", req.url.encodedPath)
+        assertTrue(req.headers["Content-Type"]!!.startsWith("multipart/form-data; boundary="))
+        val body = req.body!!.toByteArray()
+        val text = String(body, Charsets.ISO_8859_1)
+        assertTrue(text.contains("Content-Disposition: form-data; name=\"file\"; filename=\"IMG_1.jpg\""))
+        assertTrue(text.contains("Content-Type: image/jpeg"))
+        assertTrue(body.size > 200_000)
+        file.delete()
+        Unit
+    }
+
+    @Test fun uploadFailures() = runBlocking {
+        val file = kotlin.io.path.createTempFile("pic", ".png").toFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        answer(404, """{"message":"Note not found"}""", versions)
+        assertFailsWith<BackendException.NotFound> { api().uploadAttachment("9", "a.png", "image/png", file) }
+        answer(405, "", versions)
+        assertFailsWith<BackendException.Unsupported> { api().uploadAttachment("9", "a.png", "image/png", file) }
+        answer(400, """{"message":"Invalid file name"}""", versions)
+        assertFailsWith<BackendException.BadAnswer> { api().uploadAttachment("9", "a.png", "image/png", file) }
+        answer(200, """{"something":"else"}""", versions)
+        assertFailsWith<BackendException.BadAnswer> { api().uploadAttachment("9", "a.png", "image/png", file) }
+        file.delete()
+        Unit
+    }
+
+    @Test fun downloadAsksWithThePathAndWritesTheBytes() = runBlocking {
+        val bytes = ByteArray(5000) { it.toByte() }
+        server.enqueue(MockResponse.Builder().code(200).body(okio.Buffer().write(bytes)).addHeader("Content-Type", "image/png").build())
+        val out = java.io.ByteArrayOutputStream()
+        api().downloadAttachment("12", ".attachments.12/a b.png", out)
+        assertTrue(bytes.contentEquals(out.toByteArray()))
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/index.php/apps/notes/api/v1/attachment/12", req.url.encodedPath)
+        assertEquals(".attachments.12/a b.png", req.url.queryParameter("path"))
+        answer(404, """{"message":"x"}""", versions)
+        assertFailsWith<BackendException.NotFound> { api().downloadAttachment("12", "gone.png", java.io.ByteArrayOutputStream()) }
+        answer(401, "", versions)
+        assertFailsWith<BackendException.Unauthorized> { api().downloadAttachment("12", "a.png", java.io.ByteArrayOutputStream()) }
+        Unit
+    }
+
+    @Test fun deleteAttachmentAnswers() = runBlocking {
+        answer(200, "[]", versions)
+        assertEquals(AttachmentDeleteResult.Deleted, api().deleteAttachment("3", ".attachments.3/x.jpg"))
+        val req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals(".attachments.3/x.jpg", req.url.queryParameter("path"))
+        answer(404, "{}", versions)
+        assertEquals(AttachmentDeleteResult.Gone, api().deleteAttachment("3", "x.jpg"))
+        answer(405, "", versions)
+        assertEquals(AttachmentDeleteResult.NotSupported, api().deleteAttachment("3", "x.jpg"))
+        answer(403, "{}", versions)
+        assertFailsWith<BackendException.NotWritable> { api().deleteAttachment("3", "x.jpg") }
+        Unit
+    }
+
     // ---- server check ----
 
     @Test fun checkServerTakesHighestVersionAndReadsSettings() = runBlocking {

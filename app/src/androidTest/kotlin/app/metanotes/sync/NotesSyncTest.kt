@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.metanotes.backend.AttachmentDeleteResult
 import app.metanotes.backend.BackendException
 import app.metanotes.backend.DeleteResult
 import app.metanotes.backend.ListPage
@@ -137,7 +138,49 @@ class MemoryBackend : NotesBackend {
         if (id in locked) throw BackendException.Locked()
         writes += "DELETE $remoteId"
         notes.remove(id)
+        files.keys.removeAll { it.first == id }
         return DeleteResult.Deleted
+    }
+
+    // ---- pictures, with Notes 6.1's rules (or 6.0's random names when [oldPictureNames]) ----
+
+    /** Pictures by (note id, path relative to the note's folder). */
+    val files = linkedMapOf<Pair<Long, String>, ByteArray>()
+    var oldPictureNames = false
+    /** Every attachment call, in order: "UPLOAD 3 IMG.jpg", "GET 3 path", "DELETE-FILE 3 path". */
+    val fileCalls = mutableListOf<String>()
+    var failFiles: BackendException? = null
+
+    override suspend fun uploadAttachment(
+        remoteId: String, fileName: String, mimeType: String, file: java.io.File, progress: (Long, Long) -> Unit,
+    ): String {
+        failFiles?.let { throw it }
+        fileCalls += "UPLOAD $remoteId $fileName"
+        val id = remoteId.toLong()
+        if (id !in notes) throw BackendException.NotFound()
+        progress(file.length(), file.length())
+        val path = if (oldPictureNames) "r${files.size}x${fileName.hashCode().toUInt()}.${fileName.substringAfterLast('.')}" else {
+            var name = fileName
+            var i = 1
+            while ((id to ".attachments.$id/$name") in files) name = fileName.substringBeforeLast('.') + " (${i++})." + fileName.substringAfterLast('.')
+            ".attachments.$id/$name"
+        }
+        files[id to path] = file.readBytes()
+        return path
+    }
+
+    override suspend fun downloadAttachment(remoteId: String, path: String, out: java.io.OutputStream) {
+        failFiles?.let { throw it }
+        fileCalls += "GET $remoteId $path"
+        val bytes = files[remoteId.toLong() to path] ?: throw BackendException.NotFound()
+        out.write(bytes)
+    }
+
+    override suspend fun deleteAttachment(remoteId: String, path: String): AttachmentDeleteResult {
+        failFiles?.let { throw it }
+        fileCalls += "DELETE-FILE $remoteId $path"
+        if (oldPictureNames) return AttachmentDeleteResult.NotSupported
+        return if (files.remove(remoteId.toLong() to path) != null) AttachmentDeleteResult.Deleted else AttachmentDeleteResult.Gone
     }
 }
 

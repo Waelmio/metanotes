@@ -21,8 +21,13 @@ import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.MediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.Response
+import okio.BufferedSink
+import okio.source
 
 /**
  * The Nextcloud Notes app's API, version 1 (https://github.com/nextcloud/notes/blob/main/docs/api/v1.md).
@@ -175,6 +180,52 @@ class NextcloudNotesApi(
         }
     }
 
+    override suspend fun uploadAttachment(
+        remoteId: String,
+        fileName: String,
+        mimeType: String,
+        file: java.io.File,
+        progress: (sent: Long, total: Long) -> Unit,
+    ): String {
+        val url = attachmentUrl(remoteId).build()
+        val part = CountingFileBody(file, mimeType.toMediaType(), progress)
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", fileName, part).build()
+        val request = Request.Builder().url(url).header("Authorization", auth).header("Accept", "application/json").post(body).build()
+        call(request).use { r ->
+            if (r.code == 405) throw BackendException.Unsupported("picture upload (HTTP 405)")
+            check(r)
+            val o = parse(r) as? JsonObject ?: throw BackendException.BadAnswer(r.code, "upload answer is not a JSON object")
+            return o.string("filename")?.takeIf { it.isNotBlank() }
+                ?: throw BackendException.BadAnswer(r.code, "upload answer without a file name")
+        }
+    }
+
+    override suspend fun downloadAttachment(remoteId: String, path: String, out: java.io.OutputStream) {
+        val url = attachmentUrl(remoteId).addQueryParameter("path", path).build()
+        val request = Request.Builder().url(url).header("Authorization", auth).build()
+        call(request).use { r ->
+            if (r.code == 405) throw BackendException.Unsupported("picture download (HTTP 405)")
+            check(r)
+            r.body.byteStream().use { it.copyTo(out) }
+        }
+    }
+
+    override suspend fun deleteAttachment(remoteId: String, path: String): AttachmentDeleteResult {
+        val url = attachmentUrl(remoteId).addQueryParameter("path", path).build()
+        call(send(url, "DELETE", null)).use { r ->
+            return when {
+                r.code == 404 -> AttachmentDeleteResult.Gone
+                r.code == 405 -> AttachmentDeleteResult.NotSupported
+                else -> {
+                    check(r)
+                    AttachmentDeleteResult.Deleted
+                }
+            }
+        }
+    }
+
+    private fun attachmentUrl(remoteId: String) = api.newBuilder().addPathSegment("attachment").addPathSegment(remoteId)
+
     private fun noteUrl(remoteId: String) = api.newBuilder().addPathSegment("notes").addPathSegment(remoteId).build()
 
     /** The fields to write, as the Notes API names them. `modified` is left to the server (see [NoteChanges]). */
@@ -309,3 +360,30 @@ private fun JsonObject.prim(key: String): JsonPrimitive? = this[key] as? JsonPri
 private fun JsonObject.string(key: String): String? = prim(key)?.takeIf { it.isString }?.contentOrNull
 private fun JsonObject.bool(key: String): Boolean? = prim(key)?.booleanOrNull
 private fun JsonObject.long(key: String): Long? = prim(key)?.longOrNull
+
+/** A file sent in pieces, telling [progress] how much went out (OkHttp may write a body twice on a retry: counted again). */
+private class CountingFileBody(
+    private val file: java.io.File,
+    private val type: MediaType,
+    private val progress: (sent: Long, total: Long) -> Unit,
+) : RequestBody() {
+    override fun contentType(): MediaType = type
+
+    override fun contentLength(): Long = file.length()
+
+    override fun writeTo(sink: BufferedSink) {
+        val total = contentLength()
+        var sent = 0L
+        progress(0, total)
+        file.source().use { src ->
+            val buffer = okio.Buffer()
+            while (true) {
+                val n = src.read(buffer, 64 * 1024)
+                if (n == -1L) break
+                sink.write(buffer, n)
+                sent += n
+                progress(sent, total)
+            }
+        }
+    }
+}

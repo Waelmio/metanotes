@@ -1,5 +1,6 @@
 package app.metanotes.fakeserver
 
+import app.metanotes.backend.AttachmentDeleteResult
 import app.metanotes.backend.BackendException
 import app.metanotes.backend.DeleteResult
 import app.metanotes.backend.NoteChanges
@@ -54,6 +55,42 @@ class FakeServerTest {
         assertFailsWith<BackendException.TooOld> { api.checkServer() }
         store.apiLevel = ApiLevel.NONE
         assertFailsWith<BackendException.NoNotesApp> { api.checkServer() }
+        Unit
+    }
+
+    @Test fun picturesFollowNotesRules() = runBlocking {
+        val note = store.all().first { it.category == "Home" }
+        val file = kotlin.io.path.createTempFile("pic", ".jpg").toFile().apply { writeBytes(ByteArray(3000) { 7 }) }
+        // Notes 6.1: into the note's own folder, name kept, " (1)" when taken.
+        assertEquals(".attachments.${note.id}/IMG_1.jpg", api.uploadAttachment(note.id.toString(), "IMG_1.jpg", "image/jpeg", file))
+        assertEquals(".attachments.${note.id}/IMG_1 (1).jpg", api.uploadAttachment(note.id.toString(), "IMG_1.jpg", "image/jpeg", file))
+        assertTrue(store.allFiles().containsKey("Home/.attachments.${note.id}/IMG_1.jpg"))
+        val out = java.io.ByteArrayOutputStream()
+        api.downloadAttachment(note.id.toString(), ".attachments.${note.id}/IMG_1.jpg", out)
+        assertEquals(3000, out.size())
+        assertFailsWith<BackendException.NotFound> { api.downloadAttachment(note.id.toString(), "nothing.jpg", java.io.ByteArrayOutputStream()) }
+        assertFailsWith<BackendException.NotFound> { api.uploadAttachment("999", "a.jpg", "image/jpeg", file) }
+        // Moving the note to another folder takes its pictures along; the link stays the same.
+        api.updateNote(note.id.toString(), NoteChanges(folder = "Work"), note.etag)
+        assertTrue(store.allFiles().keys.all { it.startsWith("Work/.attachments.${note.id}/") })
+        api.downloadAttachment(note.id.toString(), ".attachments.${note.id}/IMG_1 (1).jpg", java.io.ByteArrayOutputStream())
+        // One picture deleted; then the rest with the note.
+        assertEquals(AttachmentDeleteResult.Deleted, api.deleteAttachment(note.id.toString(), ".attachments.${note.id}/IMG_1.jpg"))
+        assertEquals(AttachmentDeleteResult.Gone, api.deleteAttachment(note.id.toString(), ".attachments.${note.id}/IMG_1.jpg"))
+        store.delete(note.id)
+        assertTrue(store.allFiles().isEmpty())
+        // Notes 6.0 and older: a random name next to the note, no single delete.
+        store.oldPictureNames = true
+        val other = store.all().first { it.category == "Work/Clients" }
+        val old = api.uploadAttachment(other.id.toString(), "IMG_2.jpg", "image/jpeg", file)
+        assertTrue(Regex("[0-9a-f]{32}\\.jpg").matches(old), old)
+        api.downloadAttachment(other.id.toString(), old, java.io.ByteArrayOutputStream())
+        assertEquals(AttachmentDeleteResult.NotSupported, api.deleteAttachment(other.id.toString(), old))
+        // A server without API 1.4 refuses pictures.
+        store.apiLevel = ApiLevel.NO_PICTURES
+        assertEquals("1.3", api.checkServer().apiVersion)
+        assertFailsWith<BackendException.Unsupported> { api.uploadAttachment(other.id.toString(), "a.jpg", "image/jpeg", file) }
+        file.delete()
         Unit
     }
 

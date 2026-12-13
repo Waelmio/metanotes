@@ -638,6 +638,6 @@ fun BackendException.toFailure(): SyncResult.Failed = when (this) {
     is BackendException.NoNotesApp -> SyncResult.Failed(SyncFailure.NO_NOTES_APP, message)
     is BackendException.TooOld -> SyncResult.Failed(SyncFailure.TOO_OLD, offered)
     is BackendException.NoNextcloud -> SyncResult.Failed(SyncFailure.NO_NOTES_APP, message)
-    is BackendException.NotFound, is BackendException.NotWritable, is BackendException.BadAnswer,
+    is BackendException.NotFound, is BackendException.NotWritable, is BackendException.BadAnswer, is BackendException.Unsupported,
     is BackendException.LoginExpired -> SyncResult.Failed(SyncFailure.SERVER, message)
 }

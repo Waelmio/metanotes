@@ -25,6 +25,16 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
             val qr = logins.lastQr ?: return MockResponse.Builder().code(404).body("No QR code made yet").build()
             return MockResponse.Builder().addHeader("Content-Type", "image/png").body(okio.Buffer().write(FakeLogins.qrPng(qr))).build()
         }
+        if (request.method == "GET" && path == "/file") {
+            // A picture "on the server", to look at from the control page.
+            val name = request.url.queryParameter("path") ?: ""
+            val bytes = store.fileBytes(name) ?: return MockResponse.Builder().code(404).body("No such file").build()
+            val type = when (name.substringAfterLast('.').lowercase()) {
+                "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"
+                else -> "application/octet-stream"
+            }
+            return MockResponse.Builder().addHeader("Content-Type", type).body(okio.Buffer().write(bytes)).build()
+        }
         if (request.method != "POST") return MockResponse.Builder().code(404).body("Not found").build()
         val form = parseForm(request.body?.utf8() ?: "")
         val id = form["id"]?.toLongOrNull()
@@ -50,6 +60,7 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
                 }
             }
             "/note/delete" -> if (id != null) store.delete(id)
+            "/file/delete" -> form["path"]?.let { store.removeFile(it) }
             "/login/grant" -> form["token"]?.let { logins.grant(it) }
             "/apppassword/revoke" -> form["password"]?.let { logins.revoke(it) }
             "/apppassword/qr" -> {
@@ -66,6 +77,7 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
                 store.revoked = form["revoked"] == "on"
                 store.locked = form["locked"] == "on"
                 store.slowMillis = form["slow"]?.toLongOrNull()?.coerceIn(0, 60_000) ?: 0
+                store.oldPictureNames = form["oldPictures"] == "on"
                 store.apiLevel = form["api"]?.let { runCatching { ApiLevel.valueOf(it) }.getOrNull() } ?: ApiLevel.CURRENT
             }
             else -> return MockResponse.Builder().code(404).body("Not found").build()
@@ -118,10 +130,16 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
         append("<label>Slow: wait <input type=text name=slow value=${store.slowMillis} style='width:70px'> ms before each answer</label><br>")
         append("<label>Notes app: <select name=api>")
         for (l in ApiLevel.entries) {
-            val name = when (l) { ApiLevel.CURRENT -> "current (API 1.4)"; ApiLevel.OLD -> "too old (API 1.1)"; ApiLevel.NONE -> "not installed" }
+            val name = when (l) {
+                ApiLevel.CURRENT -> "current (API 1.4)"
+                ApiLevel.NO_PICTURES -> "4.1 to 4.12.2 (API 1.3: no pictures)"
+                ApiLevel.OLD -> "too old (API 1.1)"
+                ApiLevel.NONE -> "not installed"
+            }
             append("<option value=${l.name} ${if (store.apiLevel == l) "selected" else ""}>$name</option>")
         }
         append("</select></label><br>")
+        append("<label><input type=checkbox name=oldPictures ${if (store.oldPictureNames) "checked" else ""}> Notes 6.0 or older: pictures get a random name next to the note, and can't be deleted one by one</label><br>")
         append("<span class=meta>Notes app settings (changed from the app): folder <b>${esc(store.notesPath)}</b>, new notes end in <b>${esc(store.fileSuffix)}</b></span><br>")
         append("<button>Apply</button></fieldset></form>")
         append("<form method=post action=/note/add><fieldset><legend>New note</legend>")
@@ -134,6 +152,14 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
         for (l in log) append(esc(l)).append('\n')
         append("</pre></details>")
         val notes = store.all()
+        val files = store.allFiles()
+        if (files.isNotEmpty()) {
+            append("<h2>${files.size} pictures and files</h2><p class=meta>Paths inside the notes folder <b>${esc(store.notesPath)}</b>.</p>")
+            for ((f, size) in files) {
+                append("<form method=post action=/file/delete style='margin:4px 0'><input type=hidden name=path value='${esc(f)}'>")
+                append("<a href='/file?path=${java.net.URLEncoder.encode(f, Charsets.UTF_8)}'>${esc(f)}</a> <span class=meta>${size / 1024} KB</span> <button>Delete</button></form>")
+            }
+        }
         append("<h2>${notes.size} notes</h2>")
         val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
         for (n in notes.sortedByDescending { it.modified }) {

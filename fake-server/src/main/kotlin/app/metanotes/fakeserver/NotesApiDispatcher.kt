@@ -59,6 +59,9 @@ class NotesApiDispatcher(
                 "DELETE" -> delete(versions, rest.removePrefix("notes/"))
                 else -> api(405, versions, "{\"message\":\"Method not allowed\"}")
             }
+            rest.startsWith("attachment/") ->
+                if (level != ApiLevel.CURRENT) api(405, versions, "{\"message\":\"Method not allowed\"}")
+                else attachment(request, versions, rest.removePrefix("attachment/"))
             rest == "settings" && request.method == "PUT" ->
                 if (level == ApiLevel.OLD) api(400, versions, "{\"message\":\"Not supported\"}")
                 else {
@@ -140,6 +143,43 @@ class NotesApiDispatcher(
     private fun delete(versions: String, idText: String): MockResponse {
         val id = idText.toLongOrNull() ?: return api(400, versions, "{\"message\":\"Invalid ID\"}")
         return written(store.deleteNote(id), versions)
+    }
+
+    /** `GET`, `POST` (multipart field `file`) and `DELETE` on `/attachment/{id}`, like Notes 6.1. */
+    private fun attachment(request: RecordedRequest, versions: String, idText: String): MockResponse {
+        val id = idText.toLongOrNull() ?: return api(400, versions, "{\"message\":\"Invalid ID\"}")
+        val path = request.url.queryParameter("path")
+        val out = when (request.method) {
+            "POST" -> {
+                val part = Multipart.filePart(request.headers["Content-Type"], request.body?.toByteArray())
+                    ?: return api(400, versions, "{\"message\":\"No file uploaded\"}")
+                store.upload(id, part.first, part.second)
+            }
+            "GET" -> store.download(id, path ?: return api(400, versions, "{\"message\":\"No path\"}"))
+            "DELETE" -> store.deleteFile(id, path ?: return api(400, versions, "{\"message\":\"No path\"}"))
+            else -> return api(405, versions, "{\"message\":\"Method not allowed\"}")
+        }
+        return when (out) {
+            is FakeNotesStore.FileOutcome.Stored -> api(200, versions, buildJsonObject { put("filename", out.path) }.toString())
+            is FakeNotesStore.FileOutcome.Found -> MockResponse.Builder().code(200).addHeader(VERSIONS, versions)
+                .addHeader("Content-Type", contentType(out.name))
+                .addHeader("Content-Disposition", "attachment; filename=\"${out.name}\"")
+                .body(okio.Buffer().write(out.bytes)).build()
+            FakeNotesStore.FileOutcome.Deleted -> api(200, versions, "[]")
+            FakeNotesStore.FileOutcome.NoteNotFound -> api(404, versions, "{\"message\":\"Note not found\"}")
+            FakeNotesStore.FileOutcome.FileNotFound -> api(404, versions, "{\"message\":\"File not found\"}")
+            FakeNotesStore.FileOutcome.BadName -> api(400, versions, "{\"message\":\"Invalid file name\"}")
+            FakeNotesStore.FileOutcome.ReadOnly -> api(403, versions, "{\"message\":\"The note is read-only\"}")
+            FakeNotesStore.FileOutcome.NotSupported -> api(405, versions, "{\"message\":\"Method not allowed\"}")
+        }
+    }
+
+    private fun contentType(name: String) = when (name.substringAfterLast('.').lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        else -> "application/octet-stream"
     }
 
     private fun written(out: WriteOutcome, versions: String): MockResponse = when (out) {

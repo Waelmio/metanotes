@@ -36,6 +36,39 @@ interface NotesBackend {
      * since is left alone ([DeleteResult.Changed]). Throws [BackendException.NotWritable] if it is read-only.
      */
     suspend fun deleteNote(remoteId: String, ifMatch: String?): DeleteResult
+
+    /**
+     * Uploads a picture (or any file) for the note [remoteId]. Returns the path the note should link to, relative
+     * to the note's folder, exactly as the server gave it (for example `.attachments.123/IMG_1.jpg`; the server
+     * may change the name). [progress] is told how many bytes went out so far, out of the file's size.
+     * Only for servers with [ServerInfo.picturesSupported]. Throws [BackendException.NotFound] if the note is gone.
+     */
+    suspend fun uploadAttachment(
+        remoteId: String,
+        fileName: String,
+        mimeType: String,
+        file: java.io.File,
+        progress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    ): String
+
+    /**
+     * Writes the file at [path] (relative to the note [remoteId]'s folder, not URL-encoded) to [out].
+     * Throws [BackendException.NotFound] if the note or the file is gone.
+     */
+    suspend fun downloadAttachment(remoteId: String, path: String, out: java.io.OutputStream)
+
+    /** Deletes the file at [path] from the note [remoteId]'s own attachment folder. */
+    suspend fun deleteAttachment(remoteId: String, path: String): AttachmentDeleteResult
+}
+
+sealed interface AttachmentDeleteResult {
+    data object Deleted : AttachmentDeleteResult
+
+    /** The server no longer had it (or the note is gone). */
+    data object Gone : AttachmentDeleteResult
+
+    /** The server can't delete single files (Notes app before 6.1). */
+    data object NotSupported : AttachmentDeleteResult
 }
 
 /** What to write. A null field is not sent (the server keeps its value). */
@@ -75,7 +108,20 @@ data class ServerInfo(
     val notesPath: String?,
     /** The file ending of new notes, for example ".md". */
     val fileSuffix: String?,
-)
+) {
+    /** Pictures can be uploaded and downloaded (Notes API 1.4, Notes app 4.12.3 and newer). */
+    val picturesSupported: Boolean get() = supportsPictures(apiVersion)
+
+    companion object {
+        /** True for a Notes API version of 1.4 or newer. */
+        fun supportsPictures(apiVersion: String?): Boolean {
+            val p = apiVersion?.trim()?.split('.') ?: return false
+            val major = p.getOrNull(0)?.toIntOrNull() ?: return false
+            val minor = p.getOrNull(1)?.toIntOrNull() ?: 0
+            return major > 1 || (major == 1 && minor >= 4)
+        }
+    }
+}
 
 /**
  * What to ask for. [listEtag] and [since] come from the last complete list ([ListPage.listEtag],
@@ -174,6 +220,9 @@ sealed class BackendException(message: String, cause: Throwable? = null) : Excep
 
     /** Nobody approved the browser login in time (Nextcloud forgets the request after 20 minutes). */
     class LoginExpired : BackendException("The browser login was not approved in time")
+
+    /** The server doesn't offer this call (HTTP 405, for example pictures on an old Notes app). */
+    class Unsupported(detail: String) : BackendException("Not supported by the server: $detail")
 
     /** Any other answer the app can't use: a 5xx, an unexpected status, or text that isn't the expected JSON. */
     class BadAnswer(val code: Int, detail: String) : BackendException("Unexpected answer ($code): $detail")

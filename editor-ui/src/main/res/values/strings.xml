@@ -25,5 +25,6 @@
     <string name="editor_outdent">Outdent</string>
     <string name="editor_divider">Divider</string>
     <string name="editor_table">Table</string>
+    <string name="editor_image">Image</string>
     <string name="editor_formatting_note">Table inserts a grid with Row and Column buttons. To see every symbol as plain text, use Full text mode in the ⋮ menu.</string>
 </resources>

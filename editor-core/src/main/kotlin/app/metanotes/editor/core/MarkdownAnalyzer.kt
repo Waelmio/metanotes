@@ -63,6 +63,7 @@ object MarkdownAnalyzer {
             topBlocks = walker.topBlocks,
             hasLinkDefinitions = walker.hasLinkDefinitions,
             breaks = walker.breaks,
+            images = walker.images,
         )
     }
 
@@ -173,6 +174,11 @@ object MarkdownAnalyzer {
         breaks.addAll(walker.breaks)
         for (b in previous.breaks) if (after(b.start)) breaks.add(b.copy(start = b.start + delta, end = b.end + delta, line = b.line + lineDelta))
 
+        val images = ArrayList<ImageRange>(previous.images.size + 1)
+        for (b in previous.images) if (b.end <= oldStart) images.add(b)
+        images.addAll(walker.images)
+        for (b in previous.images) if (after(b.start)) images.add(b.copy(start = b.start + delta, end = b.end + delta, line = b.line + lineDelta))
+
         val tops = ArrayList<TopBlock>(tb.size + 4)
         for (b in tb) if (b.end <= oldStart) tops.add(b)
         tops.addAll(walker.topBlocks)
@@ -193,6 +199,7 @@ object MarkdownAnalyzer {
             changedStart = newStart,
             changedEnd = newEnd,
             breaks = breaks,
+            images = images,
         )
     }
 
@@ -241,6 +248,7 @@ object MarkdownAnalyzer {
         val fences = ArrayList<CodeFenceRange>()
         val indents = ArrayList<IndentRange>()
         val breaks = ArrayList<BreakRange>()
+        val images = ArrayList<ImageRange>()
         val topBlocks = ArrayList<TopBlock>()
         var hasLinkDefinitions = false
 
@@ -299,6 +307,7 @@ object MarkdownAnalyzer {
                 is Image -> {
                     link(node, s, e, "![")
                     walkChildren(node)
+                    aloneOnLine(s, e)?.let { line -> images.add(ImageRange(s, e, line, node.destination)) }
                 }
                 is BlockQuote -> {
                     quote(spans, s, e)
@@ -331,6 +340,18 @@ object MarkdownAnalyzer {
         }
 
         // ---- helpers ----
+
+        /** The line of [s, e) if nothing but blanks shares it (and it is on one line); else null. */
+        private fun aloneOnLine(s: Int, e: Int): Int? {
+            if (e <= s || !text.startsWith("![", s) || text[e - 1] != ')') return null
+            val line = lines.lineOf(s)
+            if (lines.lineOf(e - 1) != line) return null
+            val ls = lines.lineStart(line)
+            val le = lines.lineEnd(line)
+            for (i in ls until s) if (text[i] != ' ' && text[i] != '\t') return null
+            for (i in e until le) if (text[i] != ' ' && text[i] != '\t') return null
+            return line
+        }
 
         private fun style(start: Int, end: Int, kind: StyleKind) {
             if (end > start) styles.add(StyleRange(start, end, kind))

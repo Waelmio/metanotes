@@ -65,10 +65,18 @@ private val DEFAULT_PANEL_HEIGHT = 270.dp
  *
  * Each button is one change to the note's text and one undo step ([EditorState.applyFormat]). Nothing shows for a
  * read-only note, or while no text box of the editor has the cursor and the keyboard is closed.
+ *
+ * With [onInsertImage], the panel has an Image button too: it closes the panel and calls [onInsertImage], which
+ * should let the user pick a picture and then call [EditorState.insertImage].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorTools(state: EditorState, modifier: Modifier = Modifier, settings: EditorSettings = EditorSettings()) {
+fun EditorTools(
+    state: EditorState,
+    modifier: Modifier = Modifier,
+    settings: EditorSettings = EditorSettings(),
+    onInsertImage: (() -> Unit)? = null,
+) {
     val view = LocalView.current
     val density = LocalDensity.current
     val imeVisible = WindowInsets.isImeVisible
@@ -137,7 +145,8 @@ fun EditorTools(state: EditorState, modifier: Modifier = Modifier, settings: Edi
                 )
             }
             val height = if (keyboardHeight > 0) with(density) { keyboardHeight.toDp() } else DEFAULT_PANEL_HEIGHT
-            FormatPanel(state, colors, Modifier.height(maxOf(height, 220.dp))) { command ->
+            val imageAction = onInsertImage?.let { insert -> { panelOpen = false; insert() } }
+            FormatPanel(state, colors, Modifier.height(maxOf(height, 220.dp)), imageAction) { command ->
                 // Indent and Outdent are often tapped several times: the panel stays. The rest go back to typing.
                 val stay = command == FormatCommand.INDENT || command == FormatCommand.OUTDENT
                 if (!stay) panelOpen = false
@@ -155,7 +164,8 @@ private val barCommands = listOf(
     Triple(FormatCommand.CHECKLIST, Icons.checklist, R.string.editor_checklist),
 )
 
-private val panelCommands = listOf(
+/** The panel's buttons; a null command is the Image button (shown only when the host can insert pictures). */
+private val panelCommands: List<Pair<FormatCommand?, Int>> = listOf(
     FormatCommand.HEADING1 to R.string.editor_h1,
     FormatCommand.HEADING2 to R.string.editor_h2,
     FormatCommand.HEADING3 to R.string.editor_h3,
@@ -168,6 +178,7 @@ private val panelCommands = listOf(
     FormatCommand.OUTDENT to R.string.editor_outdent,
     FormatCommand.DIVIDER to R.string.editor_divider,
     FormatCommand.TABLE to R.string.editor_table,
+    null to R.string.editor_image,
 )
 
 @Composable
@@ -185,9 +196,15 @@ private fun ToolButton(icon: ImageVector, label: String, enabled: Boolean, color
     }
 }
 
-/** The panel in the keyboard's place: 12 buttons in a 4-column grid and a line about Full text mode. */
+/** The panel in the keyboard's place: 12 or 13 buttons in a 4-column grid and a line about Full text mode. */
 @Composable
-private fun FormatPanel(state: EditorState, colors: EditorColors, modifier: Modifier, onCommand: (FormatCommand) -> Unit) {
+private fun FormatPanel(
+    state: EditorState,
+    colors: EditorColors,
+    modifier: Modifier,
+    onImage: (() -> Unit)?,
+    onCommand: (FormatCommand) -> Unit,
+) {
     Column(
         modifier
             .fillMaxWidth()
@@ -196,10 +213,11 @@ private fun FormatPanel(state: EditorState, colors: EditorColors, modifier: Modi
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (row in panelCommands.chunked(4)) {
+            val items = panelCommands.filter { it.first != null || onImage != null }
+            for (row in items.chunked(4)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((command, label) in row) {
-                        val enabled = state.canFormat(command)
+                        val enabled = if (command == null) state.canInsertImage() else state.canFormat(command)
                         val text = stringResource(label)
                         Box(
                             Modifier
@@ -207,7 +225,7 @@ private fun FormatPanel(state: EditorState, colors: EditorColors, modifier: Modi
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(colors.tableBackground))
-                                .clickable(enabled = enabled) { onCommand(command) }
+                                .clickable(enabled = enabled) { if (command == null) onImage?.invoke() else onCommand(command) }
                                 .semantics { role = Role.Button },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -220,6 +238,8 @@ private fun FormatPanel(state: EditorState, colors: EditorColors, modifier: Modi
                             )
                         }
                     }
+                    // A short last row keeps the buttons' width.
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

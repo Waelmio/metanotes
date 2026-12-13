@@ -64,6 +64,13 @@ data class IndentRange(val start: Int, val end: Int, val depth: Int, val line: I
  */
 data class BreakRange(val start: Int, val end: Int, val line: Int)
 
+/**
+ * A picture alone on its line (`![](.attachments.12/photo.jpg)`, only blanks around it). [start, end) covers the
+ * picture's Markdown, never the line break. [target] is its link as written (backslash escapes undone, `%20`
+ * kept). Editors may draw the picture there; pictures inside a line of text stay text.
+ */
+data class ImageRange(val start: Int, val end: Int, val line: Int, val target: String)
+
 class Analysis(
     val text: String,
     val styles: List<StyleRange>,
@@ -83,6 +90,8 @@ class Analysis(
     val changedEnd: Int = text.length,
     /** Dividers (`---` lines), in file order. */
     val breaks: List<BreakRange> = emptyList(),
+    /** Pictures alone on their line, in file order. */
+    val images: List<ImageRange> = emptyList(),
 ) {
     val isFull: Boolean get() = changedStart == 0 && changedEnd == text.length
 }

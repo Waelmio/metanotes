@@ -50,6 +50,38 @@ class FormattingTest {
     // ---- bold, italic, strikethrough, code ----
 
     @Test
+    fun insertImagePutsThePictureOnItsOwnLine() {
+        fun ins(text: String, at: Int): Pair<String, Int> {
+            val r = Formatting.insertImage(MarkdownAnalyzer.analyze(text), at, at, ".attachments.new/IMG_1.jpg")!!
+            val out = r.edit.applyTo(text)
+            assertEquals(text, TextEdit(r.edit.offset, r.edit.inserted, r.edit.removed).applyTo(out), "undo gives the text back")
+            return out to r.selectionEnd
+        }
+        val p = "![](.attachments.new/IMG_1.jpg)"
+        // In the middle of a line: after it, with an empty line on each side; the cursor on the empty line below.
+        val (a, ca) = ins("Wall is 182 cm.\nNext line", 4)
+        assertEquals("Wall is 182 cm.\n\n$p\n\nNext line", a)
+        assertEquals(a.indexOf("Next") - 1, ca)
+        // Empty lines already there are used, not doubled.
+        val (b, cb) = ins("One\n\nTwo", 4)
+        assertEquals("One\n\n$p\n\nTwo", b)
+        assertEquals(b.indexOf("Two") - 1, cb)
+        assertEquals("One\n\n$p\n\nTwo", ins("One\n\n\nTwo", 5).first)
+        assertEquals("One\n\n$p\n\nTwo", ins("One\n\nTwo", 2).first)
+        // At the end of the note: an empty line after it, the cursor there, so typing starts a new paragraph.
+        val (c, cc) = ins("Last", 4)
+        assertEquals("Last\n\n$p\n\n", c)
+        assertEquals(c.length, cc)
+        // Empty note; CRLF notes keep CRLF.
+        assertEquals("$p\n\n", ins("", 0).first)
+        assertEquals("a\r\n\r\n$p\r\n\r\nb", ins("a\r\nb", 1).first)
+        // Every inserted picture is found as a picture alone on its line.
+        assertEquals(1, MarkdownAnalyzer.analyze(a).images.size)
+        // Not inside a table.
+        assertNull(Formatting.insertImage(MarkdownAnalyzer.analyze("| a |\n|---|\n| 1 |\n"), 2, 2, "x.png"))
+    }
+
+    @Test
     fun boldOnASelection() {
         check("Buy «milk» today", FormatCommand.BOLD, "Buy **«milk»** today")
         check("Buy **«milk»** today", FormatCommand.BOLD, "Buy «milk» today")

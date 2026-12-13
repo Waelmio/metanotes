@@ -11,7 +11,7 @@ class IncrementalAnalysisTest {
     private val scale = System.getenv("EDITOR_FUZZ_SCALE")?.toIntOrNull() ?: 1
     private val snippets = listOf(
         "a", " ", "\n", "\n\n", "**", "_", "`", "~~", "# ", "## ", "- ", "- [ ] ", "- [x] ", "1. ", "> ",
-        "```", "```\n", "~~~\n", "---\n", "***\n", " - - -  \n", "===\n", "| a | b |\n", "|---|---|\n", "| 1 | 2 |\n", "[x](y)", "<b>",
+        "```", "```\n", "~~~\n", "---\n", "***\n", " - - -  \n", "===\n", "| a | b |\n", "|---|---|\n", "| 1 | 2 |\n", "[x](y)", "![](a.png)\n", "![b](c d.png)", "<b>",
         "<div>\n", "    ", "\t", "\r\n", "\uD83D\uDC4D", "word ", "**bold** ", "\\", "|", "[", "]", "(", ")",
     )
 
@@ -24,6 +24,7 @@ class IncrementalAnalysisTest {
         a.fences.sortedBy { it.start }.forEach { out.add("F$it") }
         a.indents.sortedBy { it.start }.forEach { out.add("I$it") }
         a.breaks.sortedBy { it.start }.forEach { out.add("D$it") }
+        a.images.sortedBy { it.start }.forEach { out.add("P$it") }
         a.topBlocks.forEach { out.add("B$it") }
         return out
     }

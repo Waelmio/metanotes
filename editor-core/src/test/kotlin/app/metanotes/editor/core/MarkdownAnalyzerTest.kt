@@ -113,6 +113,21 @@ class MarkdownAnalyzerTest {
     }
 
     @Test
+    fun picturesAloneOnTheirLine() {
+        val text = "Title\n\n![](.attachments.12/IMG_1.jpg)\n  ![a \\] b](pic%20one.png \"t\")  \ntext ![](inline.png)\n- ![](in-list.png)\n> ![](quoted.png)\n![](a.png)![](b.png)\n\n| ![](cell.png) |\n|---|\n\n![](data:image/png;base64,iVBOR=)"
+        val a = analyze(text)
+        assertEquals(
+            listOf(".attachments.12/IMG_1.jpg", "pic%20one.png", "data:image/png;base64,iVBOR="),
+            a.images.map { it.target },
+        )
+        assertEquals(listOf("![](.attachments.12/IMG_1.jpg)", "![a \\] b](pic%20one.png \"t\")"), a.images.take(2).map { text.substring(it.start, it.end) })
+        assertEquals(listOf(2, 3, 12), a.images.map { it.line })
+        assertWellFormed(a)
+        // The picture's symbols stay markers, so the cursor line shows the Markdown.
+        assertTrue(a.markerTexts().contains("![") && a.markerTexts().contains("](.attachments.12/IMG_1.jpg)"))
+    }
+
+    @Test
     fun dividersAreReportedWithTheirLine() {
         val text = "Intro\n\n---\n\n  * * *  \r\n___\n> ---\nend\n\nTitle\n---\n\n```\n---\n```\n\n---"
         val a = analyze(text)

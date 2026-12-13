@@ -17,6 +17,7 @@ import app.metanotes.editor.core.Block
 import app.metanotes.editor.core.CellText
 import app.metanotes.editor.core.CheckboxRange
 import app.metanotes.editor.core.FormatCommand
+import app.metanotes.editor.core.FormatResult
 import app.metanotes.editor.core.Formatting
 import app.metanotes.editor.core.NoteDocument
 import app.metanotes.editor.core.StyleKind
@@ -523,6 +524,7 @@ class EditorState(initialText: String) {
         focusedBlock = index
         tableFocus = null
         val global = block.start + localEnd.coerceIn(0, block.end - block.start)
+        lastSelection = block.start + localStart.coerceIn(0, block.end - block.start) to global
         if (global != lastEditEnd) doc.breakUndoStep()
         if (global != cursor) selectedTable = -1
         cursor = global
@@ -579,7 +581,30 @@ class EditorState(initialText: String) {
     internal fun applyFormat(command: FormatCommand, showKeyboard: Boolean): Boolean {
         if (readOnly) return false
         val (s, e) = currentSelection() ?: return false
-        val result = Formatting.apply(doc.analysis, command, s, e) ?: return false
+        return applyResult(Formatting.apply(doc.analysis, command, s, e) ?: return false, showKeyboard)
+    }
+
+    /** Where the cursor was when the editor last had it, so a picture can go there after a dialog took the focus. */
+    private var lastSelection: Pair<Int, Int>? = null
+
+    /**
+     * Puts a picture linked as [target] on a line of its own at the cursor (or where the cursor last was, when a
+     * dialog took it away; else at the end), as one undo step. False for a read-only note or inside a table.
+     */
+    fun insertImage(target: String): Boolean {
+        if (readOnly) return false
+        val (s, e) = currentSelection() ?: lastSelection?.let { (a, b) -> a.coerceIn(0, doc.text.length) to b.coerceIn(0, doc.text.length) }
+            ?: (doc.text.length to doc.text.length)
+        return applyResult(Formatting.insertImage(doc.analysis, s, e, target) ?: return false, showKeyboard = true)
+    }
+
+    /** Whether a picture can go where the cursor is (not in a table cell, not in a read-only note). */
+    internal fun canInsertImage(): Boolean = !readOnly && (fullText || tableFocus == null)
+
+    /** The pictures' source, from [MarkdownEditor]. */
+    internal var images: EditorImages? = null
+
+    private fun applyResult(result: FormatResult, showKeyboard: Boolean): Boolean {
         val edit = result.edit
         val bl = blocks()
         val i = bl.indexOfFirst { edit.offset >= it.start && edit.offset + edit.removed.length <= it.end }

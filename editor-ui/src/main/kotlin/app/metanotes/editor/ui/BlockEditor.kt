@@ -59,7 +59,10 @@ internal fun BlockEditor(c: EditorState, index: Int, settings: EditorSettings, m
         // The side margin is the EditText's own padding, so a tap in it next to a checkbox still reaches it.
         factory = { ctx -> MarkdownEditText(ctx, c, index, settings).also { it.setPadding(edgePx, 0, edgePx, 0); holder[0] = it; c.register(it) } },
         modifier = modifier.fillMaxWidth(),
-        onRelease = { c.unregister(it) },
+        onRelease = {
+            it.releasePictures()
+            c.unregister(it)
+        },
     )
     val request = c.focusRequest
     LaunchedEffect(request) {
@@ -83,6 +86,17 @@ private const val KIND_FENCE_LABEL = 106
 private const val KIND_TITLE = 107
 private const val KIND_BREAK = 108
 
+/** A picture's line away from the cursor (shrunk, the picture drawn under it), and on the cursor line. */
+private const val KIND_PICTURE = 140
+private const val KIND_PICTURE_SELECTED = 141
+
+private fun isPicture(kind: Int) = kind == KIND_PICTURE || kind == KIND_PICTURE_SELECTED
+
+/** An appearance-only span set and removed at once to make a stretch of text draw again (see redrawFrom). */
+private class RedrawMarker : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: android.text.TextPaint) = Unit
+}
+
 /** Title line: text size compared with the body, and the gap below it in multiples of its own line height. */
 private const val TITLE_SCALE = 1.75f
 private const val TITLE_GAP = 0.45f
@@ -95,9 +109,10 @@ private const val MAX_INDENT_DEPTH = 20
 private const val CHECKBOX_BOX_EM = 1.05f
 private const val CHECKBOX_WIDTH_EM = 1.75f
 
-private data class SpanKey(val kind: Int, val start: Int, val end: Int)
+/** [extra]: the picture's link, for picture kinds. */
+private data class SpanKey(val kind: Int, val start: Int, val end: Int, val extra: String? = null)
 
-private class Applied(val kind: Int, val spans: Array<Any>)
+private class Applied(val kind: Int, val spans: Array<Any>, val extra: String? = null)
 
 /** Hides a marker: takes no width and draws nothing, but keeps the line height. */
 /** A sub-item's leading spaces, drawn as one checkbox width per level so a sub-task's box sits under its parent's text. */
@@ -244,6 +259,7 @@ internal fun spansFor(kind: Int, colors: EditorColors): Array<Any> {
  */
 private fun wantedKeys(
     a: Analysis, bs: Int, be: Int, wa: Int, wb: Int, revealLine: Int, revealCheckbox: Int, title: Boolean,
+    pictures: Boolean = false,
 ): LinkedHashSet<SpanKey> {
     val keys = LinkedHashSet<SpanKey>()
     val ga = bs + wa
@@ -289,6 +305,18 @@ private fun wantedKeys(
     for (m in a.markers) {
         if (m.start < bs || m.end > be || m.end <= ga || m.start >= gb) continue
         keys.add(SpanKey(if (m.line == revealLine) KIND_REVEALED else KIND_HIDDEN, m.start - bs, m.end - bs))
+    }
+    if (pictures) {
+        for (p in a.images) {
+            if (p.start < bs || p.end > be) continue
+            val ls = a.lineIndex.lineStart(p.line)
+            // Away from the cursor the whole line, its line break included, shrinks to almost nothing (like a
+            // code fence) and the picture takes its place; on the cursor line the Markdown shows above the picture.
+            val selected = p.line == revealLine
+            val le = if (selected) a.lineIndex.lineEnd(p.line) else minOf(a.lineIndex.lineEndWithBreak(p.line), be)
+            if (le <= ga || ls >= gb || ls < bs) continue
+            keys.add(SpanKey(if (selected) KIND_PICTURE_SELECTED else KIND_PICTURE, ls - bs, le - bs, p.target))
+        }
     }
     return keys
 }
@@ -336,8 +364,12 @@ internal class MarkdownEditText(
     private val c: EditorState,
     override val index: Int,
     private val settings: EditorSettings,
-) : EditText(context), BlockView {
+) : EditText(context), BlockView, PictureHost {
     private val colors = settings.colors
+    /** The pictures this box shows, by link (empty when the host gave no [EditorImages]). */
+    private val holders = HashMap<String, PictureHolder>()
+    private val images: EditorImages? get() = c.images
+    private var pressedPicture: PictureSpan? = null
 
     // Fields are set after EditText's own constructor, which already calls onSelectionChanged.
     private var ready = false
@@ -412,11 +444,11 @@ internal class MarkdownEditText(
         val ssb = SpannableStringBuilder(c.blockText(index))
         val block = c.blockOrNull(index)
         if (!c.isPlain(index) && block != null) {
-            for (key in wantedKeys(c.doc.analysis, block.start, block.end, 0, ssb.length, c.revealLine, c.revealCheckbox, settings.titleFirstLine)) {
-                val spans = spansFor(key.kind, colors)
+            for (key in wantedKeys(c.doc.analysis, block.start, block.end, 0, ssb.length, c.revealLine, c.revealCheckbox, settings.titleFirstLine, images != null)) {
+                val spans = spansOf(key)
                 if (spans.isEmpty()) continue
                 for (sp in spans) ssb.setSpan(sp, key.start, key.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                track(Applied(key.kind, spans))
+                track(Applied(key.kind, spans, key.extra))
             }
         }
         applying = true
@@ -437,7 +469,10 @@ internal class MarkdownEditText(
     }
 
     private fun track(a: Applied) {
-        for (sp in a.spans) registry[sp] = a
+        for (sp in a.spans) {
+            registry[sp] = a
+            if (sp is PictureSpan) sp.holder.spans.add(sp)
+        }
         if (a.kind == KIND_REVEALED) revealed.add(a)
     }
 
@@ -445,8 +480,107 @@ internal class MarkdownEditText(
         for (sp in a.spans) {
             e.removeSpan(sp)
             registry.remove(sp)
+            if (sp is PictureSpan) sp.holder.spans.remove(sp)
         }
         revealed.remove(a)
+    }
+
+    /** The spans for [key]: a picture's are made here (they need this box), the rest by [spansFor]. */
+    private fun spansOf(key: SpanKey): Array<Any> {
+        if (key.kind != KIND_PICTURE && key.kind != KIND_PICTURE_SELECTED) return spansFor(key.kind, colors)
+        val target = key.extra ?: return emptyArray()
+        val holder = holders.getOrPut(target) { PictureHolder(target) }
+        val span = PictureSpan(holder, key.kind == KIND_PICTURE_SELECTED, this, colors, resources.displayMetrics.density)
+        if (holder.handle == null) loadPicture(holder)
+        return if (key.kind == KIND_PICTURE) arrayOf(AbsoluteSizeSpan(1), span) else arrayOf(span)
+    }
+
+    private fun loadPicture(holder: PictureHolder) {
+        val source = images ?: return
+        holder.handle = source.show(holder.target, pictureWidth()) { img ->
+            if (holders[holder.target] !== holder) return@show // no longer shown
+            val before = holder.spans.firstOrNull()?.size()
+            holder.image = img
+            pictureChanged(holder, holder.spans.firstOrNull()?.size() != before)
+        }
+    }
+
+    /** Closes the pictures no span shows any more (after a restyle: a line's look may just have changed). */
+    private fun dropUnusedPictures() {
+        val it = holders.values.iterator()
+        while (it.hasNext()) {
+            val h = it.next()
+            if (h.spans.isEmpty()) {
+                h.close()
+                it.remove()
+            }
+        }
+    }
+
+    /** Stops loading every picture; called when the box leaves the screen. */
+    fun releasePictures() {
+        for (h in holders.values) h.close()
+        holders.clear()
+    }
+
+    override fun pictureWidth(): Int {
+        val w = width - totalPaddingLeft - totalPaddingRight
+        if (w > 0) return w
+        // Not measured yet: the screen width less the side margins (corrected in onSizeChanged if different).
+        val margin = settings.sideMargin.value * resources.displayMetrics.density
+        return (resources.displayMetrics.widthPixels - 2 * margin).toInt().coerceAtLeast(1)
+    }
+
+    override fun pictureChanged(holder: PictureHolder, sizeChanged: Boolean) {
+        val e = text ?: return
+        if (sizeChanged) {
+            var from = Int.MAX_VALUE
+            // Setting a span again makes the layout measure its line again (the span is an UpdateLayout). The layout
+            // must hear about it: this is no "moved" notice (see ShiftQuietEditable).
+            (e as? ShiftQuietEditable)?.quietAfter = -1
+            applying = true
+            try {
+                for (sp in holder.spans.toList()) {
+                    val s = e.getSpanStart(sp)
+                    val en = e.getSpanEnd(sp)
+                    if (s >= 0 && en >= s) {
+                        from = minOf(from, s)
+                        val flags = e.getSpanFlags(sp)
+                        e.removeSpan(sp)
+                        e.setSpan(sp, s, en, flags)
+                    }
+                }
+            } finally {
+                applying = false
+            }
+            redrawFrom(from)
+        }
+        invalidate()
+    }
+
+    /**
+     * Makes the text from [start] on draw again. The box keeps its drawn text in blocks of lines and redraws only
+     * the lines whose spans changed; when a picture's line grows or shrinks, the lines below move, but their old
+     * drawing would stay where it was (pictures are drawn each time and would then overlap the text). Adding and
+     * removing an appearance-only span over the rest of the note marks those blocks for redrawing; it changes no
+     * measurement, so it costs no new layout.
+     */
+    private fun redrawFrom(start: Int) {
+        val e = text ?: return
+        if (start < 0 || start >= e.length) return
+        val marker = RedrawMarker()
+        applying = true
+        try {
+            e.setSpan(marker, start, e.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            e.removeSpan(marker)
+        } finally {
+            applying = false
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw && holders.isNotEmpty()) post { for (holder in holders.values.toList()) pictureChanged(holder, true) }
     }
 
     /**
@@ -484,8 +618,9 @@ internal class MarkdownEditText(
             }
         }
         if (wa > wb) return
-        val wanted = if (plain) LinkedHashSet() else wantedKeys(c.doc.analysis, block.start, block.end, wa, wb, rl, c.revealCheckbox, settings.titleFirstLine)
+        val wanted = if (plain) LinkedHashSet() else wantedKeys(c.doc.analysis, block.start, block.end, wa, wb, rl, c.revealCheckbox, settings.titleFirstLine, images != null)
         val kept = HashMap<SpanKey, Applied>()
+        var moved = Int.MAX_VALUE // where a picture came, went or changed look: the lines below it move
         val seen = Collections.newSetFromMap(IdentityHashMap<Applied, Boolean>())
         for (sp in e.getSpans(wa, wb, Any::class.java)) {
             val a = registry[sp] ?: continue
@@ -497,16 +632,24 @@ internal class MarkdownEditText(
                 continue
             }
             if (s >= wb || en <= wa) continue // only touches the window: outside it
-            val key = SpanKey(a.kind, s, en)
-            if (key in wanted && key !in kept) kept[key] = a else untrack(e, a)
+            val key = SpanKey(a.kind, s, en, a.extra)
+            if (key in wanted && key !in kept) {
+                kept[key] = a
+            } else {
+                if (isPicture(a.kind)) moved = minOf(moved, s)
+                untrack(e, a)
+            }
         }
         for (key in wanted) {
             if (key in kept) continue
-            val spans = spansFor(key.kind, colors)
+            val spans = spansOf(key)
             if (spans.isEmpty()) continue
+            if (isPicture(key.kind)) moved = minOf(moved, key.start)
             for (sp in spans) e.setSpan(sp, key.start, key.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            track(Applied(key.kind, spans))
+            track(Applied(key.kind, spans, key.extra))
         }
+        if (moved != Int.MAX_VALUE) redrawFrom(moved)
+        if (holders.isNotEmpty()) dropUnusedPictures()
     }
 
     fun focusAt(start: Int, end: Int, showKeyboard: Boolean = true) {
@@ -556,6 +699,7 @@ internal class MarkdownEditText(
     /** A tap on a drawn checkbox toggles it and does not move the cursor. */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pictureTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val cb = checkboxAt(event.x, event.y)
@@ -579,6 +723,42 @@ internal class MarkdownEditText(
             MotionEvent.ACTION_MOVE -> if (pressed != null) return true
         }
         return super.onTouchEvent(event)
+    }
+
+    /**
+     * A tap on a selected picture (the cursor is on its line), or on any picture of a read-only note, opens it.
+     * A tap on another picture is left to the text box: it puts the cursor on the picture's line.
+     */
+    private fun pictureTouch(event: MotionEvent): Boolean {
+        val source = images ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val p = pictureAt(event.x, event.y) ?: return false
+                if (!p.selected && !c.readOnly) return false
+                pressedPicture = p
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> return pressedPicture != null
+            MotionEvent.ACTION_UP -> {
+                val p = pressedPicture ?: return false
+                pressedPicture = null
+                if (pictureAt(event.x, event.y) === p) source.open(p.holder.target)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val had = pressedPicture != null
+                pressedPicture = null
+                return had
+            }
+        }
+        return false
+    }
+
+    private fun pictureAt(x: Float, y: Float): PictureSpan? {
+        val px = x - totalPaddingLeft + scrollX
+        val py = y - totalPaddingTop + scrollY
+        for (h in holders.values) for (sp in h.spans) if (sp.drawn.contains(px, py)) return sp
+        return null
     }
 
     private fun checkboxAt(x: Float, y: Float): CheckboxRange? {

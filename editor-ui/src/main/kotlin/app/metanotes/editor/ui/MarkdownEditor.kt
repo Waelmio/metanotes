@@ -29,6 +29,9 @@ import app.metanotes.editor.core.TableBlock
  * It takes the full height of the note, so put it in a vertically scrolling container (a `Column` with
  * `verticalScroll`). [tapAreaHeight] is the empty space below the note; a tap there puts the cursor at the end.
  * While the cursor is in a table, show [EditorTableBar] somewhere above the keyboard.
+ *
+ * With [images], a line holding only a picture (`![](link)`) shows the picture, loaded through [images]; without,
+ * pictures stay as their Markdown text.
  */
 @Composable
 fun MarkdownEditor(
@@ -36,13 +39,15 @@ fun MarkdownEditor(
     modifier: Modifier = Modifier,
     settings: EditorSettings = EditorSettings(),
     tapAreaHeight: Dp = 240.dp,
+    images: EditorImages? = null,
 ) {
+    state.images = images
     @Suppress("UNUSED_VARIABLE") val rev = state.revision
     @Suppress("UNUSED_VARIABLE") val bump = state.revisionBump
     val blocks = state.blocks()
     val fullText = state.fullText
     // A change of look or of read-only rebuilds every box.
-    key(settings, state.readOnly) {
+    key(settings, state.readOnly, images) {
         Column(modifier) {
             blocks.forEachIndexed { i, block ->
                 val isTable = block is TableBlock

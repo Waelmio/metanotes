@@ -58,6 +58,46 @@ object Formatting {
         }
     }
 
+    /**
+     * Puts a picture, `![](target)`, on a line of its own with an empty line (or the note's start or end) above and
+     * below it, so it is a paragraph of its own and other Markdown apps show it apart from the text around it. It
+     * goes on the cursor's line if that line is empty, else after it; existing empty lines are used, not doubled.
+     * The cursor ends on the empty line after the picture. Null inside a table.
+     */
+    fun insertImage(analysis: Analysis, start: Int, end: Int, target: String): FormatResult? {
+        val s = minOf(start, end).coerceIn(0, analysis.text.length)
+        val e = maxOf(start, end).coerceIn(0, analysis.text.length)
+        if (inTable(analysis, s) || inTable(analysis, e)) return null
+        val t = analysis.text
+        val lines = analysis.lineIndex
+        var line = lines.lineOf(e)
+        if (e > s && line > lines.lineOf(s) && e == lines.lineStart(line)) line--
+        val le = lines.lineEnd(line)
+        val lb = lineBreakOf(t)
+        fun blank(l: Int) = isBlank(t, lines.lineStart(l), lines.lineEnd(l))
+        val before = when {
+            !blank(line) -> lb + lb
+            line == 0 || blank(line - 1) -> ""
+            else -> lb
+        }
+        val hasNext = line + 1 < lines.lineCount
+        val after = when {
+            !hasNext -> lb + lb
+            blank(line + 1) -> ""
+            else -> lb
+        }
+        val block = "![]($target)"
+        val ops = Ops(t)
+        ops.insert(le, before + block + after, opening = false)
+        val pictureEnd = le + before.length + block.length
+        val cursor = when {
+            !hasNext -> pictureEnd + after.length
+            after.isEmpty() -> pictureEnd + (lines.lineEndWithBreak(line) - le)
+            else -> pictureEnd + lb.length
+        }
+        return ops.result(cursor, cursor)
+    }
+
     /** Applies [command] to [text] (analysed from scratch). For tests and simple callers. */
     fun apply(text: String, command: FormatCommand, start: Int, end: Int = start): FormatResult? =
         apply(MarkdownAnalyzer.analyze(text), command, start, end)

@@ -118,6 +118,15 @@ fun EditorScreen(session: TestSession, onBack: () -> Unit) {
                         },
                     )
                     DropdownMenuItem(
+                        text = { Text("Insert sample picture") },
+                        onClick = {
+                            menuOpen = false
+                            if (!state.insertImage("pictures/shelf.png")) {
+                                Toast.makeText(context, "No picture here (inside a table?)", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Save to file") },
                         onClick = {
                             menuOpen = false
@@ -152,7 +161,8 @@ fun EditorScreen(session: TestSession, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 8.dp),
         ) {
-            MarkdownEditor(state, Modifier.fillMaxWidth(), settings)
+            val images = remember(context) { TestImages(context.applicationContext) }
+            MarkdownEditor(state, Modifier.fillMaxWidth(), settings, images = images)
         }
         EditorTableBar(state, settings = settings)
     }

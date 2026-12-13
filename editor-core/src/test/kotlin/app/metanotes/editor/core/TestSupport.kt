@@ -43,6 +43,13 @@ internal fun assertWellFormed(a: Analysis) {
         assertTrue(s.isNotBlank() && '\n' !in s && '\r' !in s, "divider wrong: '$s'")
         assertTrue(a.lineIndex.lineOf(it.start) == it.line && it.end == a.lineIndex.lineEnd(it.line), "divider line wrong: $it")
     }
+    a.images.forEach {
+        check(it.start, it.end, "picture")
+        val s = t.substring(it.start, it.end)
+        assertTrue(s.startsWith("![") && s.endsWith(")") && '\n' !in s && '\r' !in s, "picture wrong: '$s'")
+        assertTrue(a.lineIndex.lineOf(it.start) == it.line, "picture line wrong: $it")
+        assertTrue(t.substring(a.lineIndex.lineStart(it.line), a.lineIndex.lineEnd(it.line)).trim() == s, "picture not alone: $it")
+    }
     a.checkboxes.forEach {
         check(it.start, it.end, "checkbox")
         assertTrue(it.toggleOffset in it.start until it.end)

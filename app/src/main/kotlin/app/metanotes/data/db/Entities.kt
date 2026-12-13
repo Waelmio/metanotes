@@ -127,3 +127,42 @@ data class SyncIssueEntity(
     val firstSeen: Long,
     @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
 )
+
+/**
+ * Where a picture of a note stands.
+ * - PENDING: added on this phone, not on the server yet (also every picture of a note kept without a server).
+ * - UPLOADED: added on this phone and sent; [AttachmentEntity.serverTarget] is the link the server's name gives.
+ * - DOWNLOADED: a picture the server had (added elsewhere), copied to the phone when it was first shown.
+ */
+enum class PictureState { PENDING, UPLOADED, DOWNLOADED }
+
+/**
+ * A picture file kept on the phone for a note. The note's text stays the only record of which pictures it shows:
+ * this row only says where the phone has the file and whether the server has it. Removed with its note (the file
+ * itself is removed by the next clean-up, which deletes files no row knows).
+ */
+@Entity(
+    tableName = "attachments",
+    foreignKeys = [
+        ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = NoteEntity::class, parentColumns = ["id"], childColumns = ["noteId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("accountId"), Index("noteId")],
+)
+data class AttachmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val noteId: Long,
+    /** The link as this phone wrote it into the text (or found it there), for example `.attachments.new/IMG_1.jpg`. */
+    val target: String,
+    /** After the upload: the link to the name the server gave (usually the same as [target]). */
+    val serverTarget: String? = null,
+    /** The file's name in the app's picture folder. */
+    val file: String,
+    val state: PictureState,
+    val mimeType: String,
+    val size: Long,
+    val created: Long,
+    /** Since when no note links to the picture (checked once a day); null while one does. */
+    val unlinkedSince: Long? = null,
+)

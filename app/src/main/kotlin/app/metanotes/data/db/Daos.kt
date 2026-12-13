@@ -268,3 +268,55 @@ interface FolderDao {
     @Query("SELECT path FROM folders WHERE accountId = :accountId AND (path = :path OR path LIKE :path || '/%')")
     suspend fun pathsInTree(accountId: Long, path: String): List<String>
 }
+
+@Dao
+interface AttachmentDao {
+    @Insert
+    suspend fun insert(attachment: AttachmentEntity): Long
+
+    @Update
+    suspend fun update(attachment: AttachmentEntity)
+
+    @Query("DELETE FROM attachments WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM attachments WHERE id = :id")
+    suspend fun get(id: Long): AttachmentEntity?
+
+    @Query("SELECT * FROM attachments WHERE noteId = :noteId ORDER BY id")
+    suspend fun forNote(noteId: Long): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments WHERE accountId = :accountId ORDER BY id")
+    suspend fun all(accountId: Long): List<AttachmentEntity>
+
+    /** The picture a link shows: the note's own first, then any note of the account (a link copied elsewhere). */
+    @Query(
+        """SELECT * FROM attachments WHERE accountId = :accountId AND (target = :link OR serverTarget = :link)
+           ORDER BY (noteId = :noteId) DESC, id DESC LIMIT 1""",
+    )
+    suspend fun find(accountId: Long, noteId: Long, link: String): AttachmentEntity?
+
+    @Query("SELECT * FROM attachments WHERE accountId = :accountId AND state = 'PENDING' ORDER BY id")
+    suspend fun pending(accountId: Long): List<AttachmentEntity>
+
+    /** Pictures waiting to be sent, for screens ("Waiting to upload"). */
+    @Query("SELECT * FROM attachments WHERE noteId = :noteId AND state = 'PENDING'")
+    fun observePending(noteId: Long): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT file FROM attachments")
+    suspend fun allFiles(): List<String>
+
+    /**
+     * The note is new to the server again (the server deleted it, or the notes were kept without a server): its
+     * pictures are to be sent again. The link the text has now is the one to correct.
+     */
+    @Query("UPDATE attachments SET target = COALESCE(serverTarget, target), serverTarget = NULL, state = 'PENDING' WHERE noteId = :noteId")
+    suspend fun sendAgain(noteId: Long)
+
+    @Query("UPDATE attachments SET target = COALESCE(serverTarget, target), serverTarget = NULL, state = 'PENDING' WHERE accountId = :accountId")
+    suspend fun sendAllAgain(accountId: Long)
+
+    /** How many notes of the account (not deleted) contain [link] in their text. */
+    @Query("SELECT COUNT(*) FROM notes WHERE accountId = :accountId AND state != 'DELETED' AND instr(content, :link) > 0")
+    suspend fun notesMentioning(accountId: Long, link: String): Int
+}

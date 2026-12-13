@@ -19,6 +19,10 @@ import app.metanotes.data.db.NotesDatabase
 import app.metanotes.data.db.StoredText
 import app.metanotes.data.db.SyncIssueKind
 import app.metanotes.editor.core.NoteTitle
+import app.metanotes.pictures.PictureFiles
+import app.metanotes.pictures.PictureLinks
+import app.metanotes.pictures.UploadProgress
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -81,11 +85,16 @@ class NotesSync @Inject constructor(
     private val clock: Clock,
     private val localNetwork: LocalNetworkCheck,
     private val holds: DeleteHolds = DeleteHolds { false },
+    pictureFiles: PictureFiles = PictureFiles(File(System.getProperty("java.io.tmpdir"), "metanotes-no-pictures")),
+    uploadProgress: UploadProgress = UploadProgress(),
 ) {
     private val lock = Mutex()
     private val _status = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = _status
     private val issues = SyncIssues(db, clock)
+    private val pictures = PictureSync(db, pictureFiles, uploadProgress, issues)
+    /** When each account's pictures were last cleaned up (once a day is enough). */
+    private val lastCleanUp = HashMap<Long, Long>()
 
     // "Run once more" requests: many requests during a run become one more round.
     private val flags = Any()
@@ -169,7 +178,8 @@ class NotesSync @Inject constructor(
         val listed = try {
             run.sendDeletions()
             run.sendChanges()
-            run.readList(account, chunkSize)
+            run.sendPictures(account)
+            run.readList(account, chunkSize).also { if (it != null) run.cleanUpPictures(account) }
         } catch (e: BackendException.Unauthorized) {
             issues.report(account.id, null, SyncIssueKind.LOGIN_REVOKED, "The server refused the login (401)")
             throw e
@@ -243,7 +253,26 @@ class NotesSync @Inject constructor(
             }
         }
 
-        // ---- 2. changes ----
+        // ---- 2. changes (and pictures) ----
+
+        /** Pictures added on the phone go to the server; notes whose links change are sent again at once. */
+        suspend fun sendPictures(account: AccountEntity) {
+            val sent = pictures.send(account, backend)
+            notSent += sent.failed
+            if (sent.notesToCorrect > 0) sendChanges()
+        }
+
+        /** The text to send for [row]: its picture links corrected to the server's names (see [PictureSync]). */
+        private suspend fun outgoing(row: NoteEntity, text: String = row.content): String =
+            if (row.readOnly) text else PictureLinks.correct(text, pictures.corrections(row.id))
+
+        suspend fun cleanUpPictures(account: AccountEntity) {
+            val now = clock.now()
+            val last = lastCleanUp[account.id]
+            if (last != null && now - last < PictureSync.CLEAN_UP_EVERY) return
+            pictures.cleanUp(account, backend, now)
+            lastCleanUp[account.id] = now
+        }
 
         suspend fun sendChanges() {
             for (id in notes.toSend(accountId)) {
@@ -270,19 +299,21 @@ class NotesSync @Inject constructor(
 
         private suspend fun create(row: NoteEntity): Boolean {
             if (row.content.isBlank()) return false // an empty new note waits for its first text
+            val text = outgoing(row)
             val r = try {
-                backend.createNote(ConflictRules.forCreate(NoteVersion(row.content, row.folder, row.favourite)))
+                backend.createNote(ConflictRules.forCreate(NoteVersion(text, row.folder, row.favourite)))
             } catch (e: BackendException) {
                 failed(row, e)
                 return false
             }
-            stored(row, r)
+            stored(row, r, text)
             return false
         }
 
         private suspend fun update(row: NoteEntity): Boolean {
             val remoteId = row.remoteId ?: return false
-            val phone = NoteVersion(row.content, row.folder, row.favourite)
+            val text = outgoing(row)
+            val phone = NoteVersion(text, row.folder, row.favourite)
             val base = BaseVersion(row.baseContent, row.baseFolder, row.baseFavourite)
             // A read-only note whose text or folder differs (it became read-only while you typed): the server
             // won't take it, so it goes the conflict way and the text is kept as a copy.
@@ -313,7 +344,7 @@ class NotesSync @Inject constructor(
             }
             return when (result) {
                 is UpdateResult.Saved -> {
-                    stored(row, result.note)
+                    stored(row, result.note, text)
                     false
                 }
                 is UpdateResult.Conflict -> resolve(row, result.current, refused = false)
@@ -321,11 +352,12 @@ class NotesSync @Inject constructor(
         }
 
         /**
-         * The server took the note ([r] is its new version). If nothing was typed meanwhile (edit counter
-         * unchanged), the note is in step. Otherwise the server's version becomes the new base and the note
+         * The server took the note ([r] is its new version, [text] what was sent). If nothing was typed meanwhile
+         * (edit counter unchanged), the note is in step, and holds the text sent (which differs from the phone's
+         * only in corrected picture links). Otherwise the server's version becomes the new base and the note
          * stays to be sent: nothing typed is lost.
          */
-        private suspend fun stored(sent: NoteEntity, r: RemoteNote) {
+        private suspend fun stored(sent: NoteEntity, r: RemoteNote, text: String) {
             db.withTransaction {
                 val now = notes.get(sent.id) ?: return@withTransaction // logged out, or dropped while sending
                 val folder = NotesRepository.normalizeFolder(r.folder)
@@ -333,6 +365,8 @@ class NotesSync @Inject constructor(
                     // Deleted meanwhile: keep the deletion, now with the server's id and version.
                     now.state == NoteState.DELETED -> now.copy(remoteId = r.remoteId, etag = r.etag)
                     now.editCounter == sent.editCounter -> now.copy(
+                        title = if (text == sent.content) now.title else NoteTitle.of(text),
+                        content = if (text == sent.content) now.content else StoredText.encode(text),
                         remoteId = r.remoteId,
                         etag = r.etag,
                         folder = folder,
@@ -373,9 +407,12 @@ class NotesSync @Inject constructor(
                 // Deleted meanwhile: left as it is. Its old version makes the deletion find the server's change.
                 if (raw.state == NoteState.DELETED || raw.state == NoteState.SYNCED) return@withTransaction false
                 val now = raw.decoded()
-                val phone = NoteVersion(now.content, now.folder, now.favourite)
+                // Picture links corrected on both the phone's text and its base, so a correction the server
+                // already has does not count as a change on both sides.
+                val phone = NoteVersion(outgoing(now), now.folder, now.favourite)
+                val baseText = now.baseContent?.let { outgoing(now, it) }
                 val serverVersion = NoteVersion(server.content, NotesRepository.normalizeFolder(server.folder), server.favourite)
-                val m = ConflictRules.merge(BaseVersion(now.baseContent, now.baseFolder, now.baseFavourite), phone, serverVersion, server.readOnly || refused)
+                val m = ConflictRules.merge(BaseVersion(baseText, now.baseFolder, now.baseFavourite), phone, serverVersion, server.readOnly || refused)
                 if (m.keepPhoneCopy) {
                     copyId = notes.insert(
                         NoteEntity(
@@ -431,6 +468,7 @@ class NotesSync @Inject constructor(
                     return@withTransaction false
                 }
                 notes.update(asNew(now))
+                db.attachments().sendAgain(id) // the server deleted its pictures with it
                 true
             }
             if (again) issues.report(accountId, id, SyncIssueKind.RECREATED, "Deleted on the server while changed here: sent again as a new note")
@@ -551,6 +589,7 @@ class NotesSync @Inject constructor(
                     // Changed on the phone but deleted on the server: kept, and sent again as a new note.
                     NoteState.DIRTY, NoteState.NEW -> {
                         notes.get(ref.id)?.let { notes.update(asNew(it)) }
+                        db.attachments().sendAgain(ref.id)
                         issues.report(accountId, ref.id, SyncIssueKind.RECREATED, "Deleted on the server while changed here: sent again as a new note")
                         sendAgain = true
                     }

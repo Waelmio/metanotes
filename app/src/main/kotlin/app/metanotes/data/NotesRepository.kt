@@ -72,8 +72,9 @@ class NotesRepository @Inject constructor(
     /**
      * "Sync with Nextcloud" from notes kept on this phone (one set of notes at a time): the local account
      * becomes [server]'s account, and every note on the phone becomes a new note for the server, sent at the
-     * next sync. Folders stay. [beforeCommit] stores the password inside the same step. False if the current
-     * account is not that local account.
+     * next sync. Folders stay, and so do pictures: each is sent after its note, and its link corrected to the
+     * server's place. [beforeCommit] stores the password inside the same step. False if the current account is
+     * not that local account.
      */
     suspend fun turnLocalIntoServer(accountId: Long, server: AccountEntity, beforeCommit: suspend (Long) -> Unit): Boolean =
         db.withTransaction {
@@ -81,6 +82,7 @@ class NotesRepository @Inject constructor(
             if (a == null || a.id != accountId || a.type != AccountType.LOCAL) return@withTransaction false
             notes.purgeDeleted(accountId)
             notes.markAllNew(accountId)
+            db.attachments().sendAllAgain(accountId)
             accounts.update(server.copy(id = accountId, listEtag = null, lastModified = null, chunkCursor = null, lastFullSync = null))
             beforeCommit(accountId)
             true

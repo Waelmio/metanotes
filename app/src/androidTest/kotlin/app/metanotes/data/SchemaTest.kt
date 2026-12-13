@@ -35,4 +35,21 @@ class SchemaTest {
             }
         }
     }
+
+    /** 2 → 3 adds the pictures table; notes stay. */
+    @Test
+    fun version2To3AddsPictures() {
+        helper.createDatabase("schema-test-3.db", 2).use { db ->
+            db.execSQL("INSERT INTO accounts (id, type, displayName) VALUES (1, 'LOCAL', 'This phone')")
+            db.execSQL("INSERT INTO notes (id, accountId, title, content, folder, favourite, modified, state, readOnly, serverError, editCounter) VALUES (1, 1, 'T', 'Text ![](a.png)', '', 0, 5, 'SYNCED', 0, 0, 0)")
+        }
+        helper.runMigrationsAndValidate("schema-test-3.db", 3, true).use { db ->
+            db.execSQL("INSERT INTO attachments (accountId, noteId, target, file, state, mimeType, size, created) VALUES (1, 1, 'a.png', 'f.png', 'DOWNLOADED', 'image/png', 3, 6)")
+            db.query("SELECT n.content, a.target FROM notes n JOIN attachments a ON a.noteId = n.id").use { c ->
+                org.junit.Assert.assertTrue(c.moveToFirst())
+                org.junit.Assert.assertEquals("Text ![](a.png)", c.getString(0))
+                org.junit.Assert.assertEquals("a.png", c.getString(1))
+            }
+        }
+    }
 }

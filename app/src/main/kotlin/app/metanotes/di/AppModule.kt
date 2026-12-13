@@ -8,6 +8,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import app.metanotes.data.Clock
 import app.metanotes.data.db.NotesDatabase
+import app.metanotes.pictures.PictureFiles
+import java.io.File
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -45,6 +47,11 @@ object AppModule {
     @Singleton
     @ApplicationScope
     fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Picture files of notes, in the app's private storage (no other app sees them; removed with the app). */
+    @Provides
+    @Singleton
+    fun pictureFiles(@ApplicationContext context: Context): PictureFiles = PictureFiles(File(context.filesDir, "pictures"))
 
     @Provides
     fun clock(): Clock = Clock { System.currentTimeMillis() }

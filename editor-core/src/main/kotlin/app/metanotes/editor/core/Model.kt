@@ -13,7 +13,7 @@ enum class StyleKind {
     /** The visible `-`, `*`, `+` or `1.` of a normal (non-task) list item. */
     LIST_MARKER,
 
-    /** Syntax that stays visible but muted: code fences, setext underlines, `---` breaks. */
+    /** Syntax shown muted: code fences, setext underlines, and a `---` break while the cursor is on it. */
     SYNTAX;
 
     companion object {
@@ -57,6 +57,13 @@ data class CodeFenceRange(val start: Int, val end: Int, val line: Int, val langu
  */
 data class IndentRange(val start: Int, val end: Int, val depth: Int, val line: Int)
 
+/**
+ * A thematic break (`---`, `***`, `___`, `- - -`): a divider. [start, end) covers its characters on [line], never
+ * the line break. Editors draw a thin line across the text box in its place, and show the characters themselves
+ * (muted) only while the cursor is on that line. The text is never changed.
+ */
+data class BreakRange(val start: Int, val end: Int, val line: Int)
+
 class Analysis(
     val text: String,
     val styles: List<StyleRange>,
@@ -74,6 +81,8 @@ class Analysis(
     /** The part of [text] that was (re-)analysed to produce this analysis; the whole text for a full analysis. */
     val changedStart: Int = 0,
     val changedEnd: Int = text.length,
+    /** Dividers (`---` lines), in file order. */
+    val breaks: List<BreakRange> = emptyList(),
 ) {
     val isFull: Boolean get() = changedStart == 0 && changedEnd == text.length
 }

@@ -62,6 +62,7 @@ object MarkdownAnalyzer {
             durationNanos = System.nanoTime() - t0,
             topBlocks = walker.topBlocks,
             hasLinkDefinitions = walker.hasLinkDefinitions,
+            breaks = walker.breaks,
         )
     }
 
@@ -167,6 +168,11 @@ object MarkdownAnalyzer {
         indents.addAll(walker.indents)
         for (r in previous.indents) if (after(r.start)) indents.add(r.copy(start = r.start + delta, end = r.end + delta, line = r.line + lineDelta))
 
+        val breaks = ArrayList<BreakRange>(previous.breaks.size + 1)
+        for (b in previous.breaks) if (b.end <= oldStart) breaks.add(b)
+        breaks.addAll(walker.breaks)
+        for (b in previous.breaks) if (after(b.start)) breaks.add(b.copy(start = b.start + delta, end = b.end + delta, line = b.line + lineDelta))
+
         val tops = ArrayList<TopBlock>(tb.size + 4)
         for (b in tb) if (b.end <= oldStart) tops.add(b)
         tops.addAll(walker.topBlocks)
@@ -186,6 +192,7 @@ object MarkdownAnalyzer {
             hasLinkDefinitions = false,
             changedStart = newStart,
             changedEnd = newEnd,
+            breaks = breaks,
         )
     }
 
@@ -233,6 +240,7 @@ object MarkdownAnalyzer {
         val tables = ArrayList<TableRange>()
         val fences = ArrayList<CodeFenceRange>()
         val indents = ArrayList<IndentRange>()
+        val breaks = ArrayList<BreakRange>()
         val topBlocks = ArrayList<TopBlock>()
         var hasLinkDefinitions = false
 
@@ -307,7 +315,11 @@ object MarkdownAnalyzer {
                     if (node.closingFenceLength != null && spans.size > 1) fence(spans.last(), "")
                 }
                 is IndentedCodeBlock -> style(s, e, StyleKind.CODE_BLOCK)
-                is ThematicBreak -> style(s, e, StyleKind.SYNTAX)
+                is ThematicBreak -> {
+                    style(s, e, StyleKind.SYNTAX)
+                    // Trailing blanks belong to the divider too; the line break never does.
+                    if (e > s) breaks.add(BreakRange(s, lines.lineEnd(lines.lineOf(s)), lines.lineOf(s)))
+                }
                 is TableBlock -> {
                     table(node, spans, s, e)
                     walkChildren(node) // bold, code, links... inside cells

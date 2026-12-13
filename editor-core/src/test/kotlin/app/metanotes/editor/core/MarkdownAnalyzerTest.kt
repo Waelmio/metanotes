@@ -113,6 +113,22 @@ class MarkdownAnalyzerTest {
     }
 
     @Test
+    fun dividersAreReportedWithTheirLine() {
+        val text = "Intro\n\n---\n\n  * * *  \r\n___\n> ---\nend\n\nTitle\n---\n\n```\n---\n```\n\n---"
+        val a = analyze(text)
+        assertEquals(
+            listOf("---", "  * * *  ", "___", "---", "---"),
+            a.breaks.map { text.substring(it.start, it.end) },
+        )
+        assertEquals(listOf(2, 4, 5, 6, 16), a.breaks.map { it.line })
+        // A divider stays muted syntax (shown while the cursor is on it); a setext underline is not a divider.
+        assertEquals(listOf("---", "  * * *  ", "___", "---", "---", "---"), a.styleTexts(StyleKind.SYNTAX))
+        assertWellFormed(a)
+        assertTrue(analyze("Title\n---\n").breaks.isEmpty())
+        assertTrue(analyze("    ---\n").breaks.isEmpty()) // indented code
+    }
+
+    @Test
     fun codeFencesCoverTheirWholeLines() {
         val text = "Run:\n  ```kotlin title=x\ncode\n~~~~\n  ```\nafter"
         val a = analyze(text)

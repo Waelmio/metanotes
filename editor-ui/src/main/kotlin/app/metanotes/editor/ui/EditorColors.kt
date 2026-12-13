@@ -23,6 +23,7 @@ data class EditorColors(
     val selection: Int,
     val tableBackground: Int,
     val tableHeader: Int,
+    /** Table grid lines, and the line drawn for a `---` divider. */
     val tableLines: Int,
 ) {
     companion object {

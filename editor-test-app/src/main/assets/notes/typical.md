@@ -17,6 +17,8 @@ Bring the `reusable bags` and check the [opening hours](https://example.com/mark
 2. Water the plants
 3. Read two chapters
 
+---
+
 ### Notes
 
 Some text that runs long enough to wrap onto a second line on a phone screen, so the cursor and selection can be tried across a soft line break.
@@ -27,5 +29,7 @@ Code from the bike manual:
 torque: 5 Nm
 pressure: 4.5 bar
 ```
+
+* * *
 
 That's all for now.

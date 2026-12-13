@@ -81,6 +81,7 @@ private const val KIND_DONE = 104
 private const val KIND_FENCE = 105
 private const val KIND_FENCE_LABEL = 106
 private const val KIND_TITLE = 107
+private const val KIND_BREAK = 108
 
 /** Title line: text size compared with the body, and the gap below it in multiples of its own line height. */
 private const val TITLE_SCALE = 1.75f
@@ -134,6 +135,23 @@ private class FenceLabelSpan(private val colors: EditorColors) : LineBackgroundS
         p.color = colors.muted
         val width = p.measureText(language)
         canvas.drawText(language, right - width - p.textSize * 0.4f, bottom - p.ascent() + p.textSize * 0.15f, p)
+    }
+}
+
+/**
+ * A divider (`---` away from the cursor): its characters take no width, and a thin line is drawn across the whole
+ * text box, halfway down the line.
+ */
+private class DividerSpan(private val colors: EditorColors) : LineBackgroundSpan {
+    override fun drawBackground(
+        canvas: Canvas, paint: Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int,
+        text: CharSequence, start: Int, end: Int, lineNumber: Int,
+    ) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = colors.tableLines
+        p.strokeWidth = maxOf(1f, paint.textSize * 0.06f)
+        val y = (top + bottom) / 2f
+        canvas.drawLine(left.toFloat(), y, right.toFloat(), y, p)
     }
 }
 
@@ -214,6 +232,7 @@ internal fun spansFor(kind: Int, colors: EditorColors): Array<Any> {
         KIND_FENCE -> arrayOf(AbsoluteSizeSpan(1))
         KIND_FENCE_LABEL -> arrayOf(AbsoluteSizeSpan(1), FenceLabelSpan(colors))
         KIND_TITLE -> arrayOf(RelativeSizeSpan(TITLE_SCALE), StyleSpan(Typeface.BOLD), TitleGapSpan())
+        KIND_BREAK -> arrayOf(HiddenSpan(), DividerSpan(colors))
         in KIND_INDENT + 1..KIND_INDENT + MAX_INDENT_DEPTH -> arrayOf(IndentSpan(kind - KIND_INDENT))
         else -> emptyArray()
     }
@@ -260,6 +279,12 @@ private fun wantedKeys(
     for (r in a.indents) {
         if (r.start < bs || r.end > be || r.end <= ga || r.start >= gb) continue
         keys.add(SpanKey(KIND_INDENT + r.depth.coerceAtMost(MAX_INDENT_DEPTH), r.start - bs, r.end - bs))
+    }
+    for (d in a.breaks) {
+        if (d.start < bs || d.end > be || d.end <= ga || d.start >= gb) continue
+        // On the cursor line the `---` itself is shown, muted (and tracked like a revealed marker, so it is
+        // turned back into a line when the cursor leaves).
+        keys.add(SpanKey(if (d.line == revealLine) KIND_REVEALED else KIND_BREAK, d.start - bs, d.end - bs))
     }
     for (m in a.markers) {
         if (m.start < bs || m.end > be || m.end <= ga || m.start >= gb) continue

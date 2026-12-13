@@ -37,6 +37,12 @@ internal fun assertWellFormed(a: Analysis) {
         assertTrue(it.end > it.start && t.substring(it.start, it.end).all { c -> c == ' ' || c == '\t' }, "indent not only blanks: $it")
         assertTrue(a.lineIndex.lineOf(it.start) == it.line && it.depth >= 1, "indent line or depth wrong: $it")
     }
+    a.breaks.forEach {
+        check(it.start, it.end, "divider")
+        val s = t.substring(it.start, it.end)
+        assertTrue(s.isNotBlank() && '\n' !in s && '\r' !in s, "divider wrong: '$s'")
+        assertTrue(a.lineIndex.lineOf(it.start) == it.line && it.end == a.lineIndex.lineEnd(it.line), "divider line wrong: $it")
+    }
     a.checkboxes.forEach {
         check(it.start, it.end, "checkbox")
         assertTrue(it.toggleOffset in it.start until it.end)

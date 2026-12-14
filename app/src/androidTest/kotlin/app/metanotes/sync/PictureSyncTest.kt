@@ -9,6 +9,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.metanotes.backend.BackendException
+import app.metanotes.backend.ServerInfo
 import app.metanotes.data.Clock
 import app.metanotes.data.DeleteHolds
 import app.metanotes.data.EditBase
@@ -268,9 +269,10 @@ class PictureSyncTest {
 
     @Test
     fun anOldNotesAppServesNoPictures() = runTest {
+        server.info = ServerInfo("1.3", "Notes", ".md")
         server.put(1, "![](a.png)", 100)
         sync.sync()
-        db.accounts().update(db.accounts().get(accountId)!!.copy(apiVersion = "1.3"))
+        assertEquals("1.3", db.accounts().get(accountId)!!.apiVersion)
         val id = synced(1)
         assertEquals(PictureResult.Missing(MissingReason.NOT_SUPPORTED), store.get(id, "a.png"))
         val link = add(id)
@@ -278,6 +280,24 @@ class PictureSyncTest {
         sync.sync()
         assertTrue(server.fileCalls.isEmpty())
         assertEquals(PictureState.PENDING, rows(id).single().state)
+    }
+
+    @Test
+    fun anUpdatedNotesAppTakesPicturesFromTheNextDay() = runTest {
+        server.info = ServerInfo("1.3", "Notes", ".md")
+        server.put(1, "Shelf", 100)
+        sync.sync()
+        val id = synced(1)
+        val link = add(id)
+        repo.saveContent(id, "Shelf\n\n![]($link)")
+        server.info = ServerInfo("1.4", "Notes", ".md")
+        sync.sync()
+        assertTrue("not asked again within a day", server.fileCalls.isEmpty())
+        time += NotesSync.SERVER_CHECK_EVERY
+        sync.sync()
+        assertEquals("1.4", db.accounts().get(accountId)!!.apiVersion)
+        assertEquals(PictureState.UPLOADED, rows(id).single().state)
+        assertTrue(server.content(1)!!.contains("![](.attachments.1/"))
     }
 
     @Test

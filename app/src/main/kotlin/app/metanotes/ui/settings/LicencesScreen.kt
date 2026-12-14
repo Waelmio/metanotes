@@ -50,6 +50,7 @@ private val LIBRARIES = listOf(
     Library("Kotlin standard library 2.5.0", "JetBrains", R.string.licences_apache),
     Library("kotlinx.coroutines 1.11.0, kotlinx.serialization 1.13.0", "JetBrains", R.string.licences_apache),
     Library("OkHttp 5.5.1 and Okio", "Square", R.string.licences_apache),
+    Library("Coil 3.7.0", "Coil Contributors", R.string.licences_apache),
     Library("ZXing core 3.5.4", "ZXing authors", R.string.licences_apache),
     Library("Dagger / Hilt 2.61", "Google", R.string.licences_apache),
     Library("Jetpack Compose (BOM 2026.12.00), Activity 1.13.0", "The Android Open Source Project", R.string.licences_apache),

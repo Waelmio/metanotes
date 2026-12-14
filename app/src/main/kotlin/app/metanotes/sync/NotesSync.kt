@@ -95,6 +95,8 @@ class NotesSync @Inject constructor(
     private val pictures = PictureSync(db, pictureFiles, uploadProgress, issues)
     /** When each account's pictures were last cleaned up (once a day is enough). */
     private val lastCleanUp = HashMap<Long, Long>()
+    /** When each account's server was last asked which Notes API it offers (once a day is enough). */
+    private val lastServerCheck = HashMap<Long, Long>()
 
     // "Run once more" requests: many requests during a run become one more round.
     private val flags = Any()
@@ -178,7 +180,7 @@ class NotesSync @Inject constructor(
         val listed = try {
             run.sendDeletions()
             run.sendChanges()
-            run.sendPictures(account)
+            run.sendPictures(checkServer(account, backend))
             run.readList(account, chunkSize).also { if (it != null) run.cleanUpPictures(account) }
         } catch (e: BackendException.Unauthorized) {
             issues.report(account.id, null, SyncIssueKind.LOGIN_REVOKED, "The server refused the login (401)")
@@ -195,6 +197,34 @@ class NotesSync @Inject constructor(
         if (run.sendAgain) synchronized(flags) { again = true }
         return if (run.changed == 0 && run.notSent == 0 && listed == ListOutcome.NOT_MODIFIED) SyncResult.NothingNew
         else SyncResult.Done(run.changed, run.notSent)
+    }
+
+    /**
+     * Once a day per account, asks the server which Notes API it offers and keeps the answer, so pictures
+     * become possible when the Notes app is updated (API 1.3 to 1.4), and stop if it goes back. Returns the
+     * account as it is now. A failed check changes nothing: the rest of the sync shows any real problem.
+     */
+    private suspend fun checkServer(account: AccountEntity, backend: NotesBackend): AccountEntity {
+        val now = clock.now()
+        val last = lastServerCheck[account.id]
+        if (last != null && now - last < SERVER_CHECK_EVERY) return account
+        val info = try {
+            backend.checkServer()
+        } catch (e: BackendException) {
+            if (e is BackendException.Unauthorized || e is BackendException.Locked || e is BackendException.Untrusted) throw e
+            return account
+        }
+        lastServerCheck[account.id] = now
+        return db.withTransaction {
+            val stored = db.accounts().get(account.id) ?: return@withTransaction account
+            val fresh = stored.copy(
+                apiVersion = info.apiVersion,
+                notesPath = info.notesPath ?: stored.notesPath,
+                fileSuffix = info.fileSuffix ?: stored.fileSuffix,
+            )
+            if (fresh != stored) db.accounts().update(fresh)
+            fresh
+        }
     }
 
     private enum class ListOutcome { NOT_MODIFIED, READ }
@@ -661,6 +691,9 @@ class NotesSync @Inject constructor(
 
         /** Sends of one note in one round (412 → merged → sent again…), so a note that keeps changing can't loop. */
         const val MAX_TRIES = 3
+
+        /** How often sync asks the server again which Notes API it offers (milliseconds). */
+        const val SERVER_CHECK_EVERY = 24L * 60 * 60 * 1000
 
         /** For tests and the account screen: a short account label such as "alex@cloud.example.org". */
         fun label(account: AccountEntity): String =

@@ -78,6 +78,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[wallpaperKey] = value }
     }
 
+    private val shrinkKey = booleanPreferencesKey("shrink_pictures")
+
+    /** "Make smaller before upload" in the Add image sheet: remembered, on until turned off. */
+    val shrinkPictures: Flow<Boolean> = store.data.map { it[shrinkKey] ?: true }
+
+    suspend fun setShrinkPictures(value: Boolean) {
+        store.edit { it[shrinkKey] = value }
+    }
+
     private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key<String>, default: E): E =
         this[key]?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
 }

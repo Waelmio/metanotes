@@ -13,6 +13,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import app.metanotes.ui.conflict.ConflictScreen
 import app.metanotes.ui.editor.NoteEditorScreen
+import app.metanotes.ui.editor.PictureViewerScreen
 import app.metanotes.ui.home.NotesHomeScreen
 import app.metanotes.ui.search.SearchScreen
 import app.metanotes.ui.settings.LicencesScreen
@@ -30,6 +31,10 @@ data object NotesHome : NavKey
 /** A note in the editor. The note exists in the database before the editor opens (a new note is made by +). */
 @Serializable
 data class NoteEditor(val noteId: Long) : NavKey
+
+/** A picture of a note, full screen ([link] as written in the note). */
+@Serializable
+data class PictureView(val noteId: Long, val link: String) : NavKey
 
 @Serializable
 data object Settings : NavKey
@@ -144,8 +149,10 @@ private fun NotesNavigation() {
                     onBack = { backStack.close(key) },
                     onOpenNote = { backStack.open(NoteEditor(it)) },
                     onReview = { backStack.open(Conflict(it)) },
+                    onOpenPicture = { link -> backStack.open(PictureView(key.noteId, link)) },
                 )
             }
+            entry<PictureView> { key -> PictureViewerScreen(key.noteId, key.link, onBack = { backStack.close(key) }) }
             entry<Settings> { key ->
                 SettingsScreen(
                     onBack = { backStack.close(key) },

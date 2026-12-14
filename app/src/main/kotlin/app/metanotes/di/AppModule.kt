@@ -53,6 +53,14 @@ object AppModule {
     @Singleton
     fun pictureFiles(@ApplicationContext context: Context): PictureFiles = PictureFiles(File(context.filesDir, "pictures"))
 
+    /**
+     * Reads picture files for the screens (Coil): only files already on the phone and `data:` pictures; it never
+     * goes to the network itself (downloads go through PictureStore, with the account's login).
+     */
+    @Provides
+    @Singleton
+    fun imageLoader(@ApplicationContext context: Context): coil3.ImageLoader = coil3.ImageLoader.Builder(context).build()
+
     @Provides
     fun clock(): Clock = Clock { System.currentTimeMillis() }
 }

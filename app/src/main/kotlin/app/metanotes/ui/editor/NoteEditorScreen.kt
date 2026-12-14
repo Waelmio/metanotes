@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,6 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +71,8 @@ fun NoteEditorScreen(
     onOpenNote: (Long) -> Unit = {},
     /** Opens the conflict screen for a conflict copy. */
     onReview: (Long) -> Unit = {},
+    /** Opens a picture of the note full screen (its link as written). */
+    onOpenPicture: (String) -> Unit = {},
     vm: EditorViewModel = hiltViewModel<EditorViewModel, EditorViewModel.Factory>(key = "note-$noteId") { it.create(noteId) },
 ) {
     val note by vm.note.collectAsStateWithLifecycle()
@@ -92,7 +97,11 @@ fun NoteEditorScreen(
     // screen starts to leave (pause comes before stop, so less can be lost).
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { vm.saveNow() }
 
+    vm.onOpenPicture = onOpenPicture
     var picking by rememberSaveable { mutableStateOf(false) }
+    var addingImage by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(vm) { vm.notices.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     var menu by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val settings = remember(scheme) {
@@ -188,16 +197,19 @@ fun NoteEditorScreen(
                     modifier = Modifier.padding(24.dp),
                 )
                 editor != null -> {
+                    if (vm.addingPicture) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
-                        MarkdownEditor(editor, Modifier.fillMaxWidth(), settings)
+                        MarkdownEditor(editor, Modifier.fillMaxWidth(), settings, images = vm.pictures)
                     }
-                    // Row / Column bar in a table, formatting bar while typing, formatting panel in the keyboard's place.
-                    EditorTools(editor, settings = settings)
+                    // Row / Column bar in a table, formatting bar while typing, formatting panel in the keyboard's place
+                    // (with its Image button, unless the note is read-only).
+                    EditorTools(editor, settings = settings, onInsertImage = if (note?.readOnly == true) null else ({ addingImage = true }))
                     LaunchedEffect(editor) { if (vm.startsEmpty) editor.focus() }
                 }
             }
         }
     }
+    AddImage(vm, addingImage) { addingImage = false }
     val n = note
     if (picking && n != null) {
         FolderPickerDialog(

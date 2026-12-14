@@ -183,4 +183,30 @@
     <string name="search_limited">newest shown, type more to narrow it down</string>
     <string name="search_any_folder">Any folder</string>
     <string name="conflict_copy_label">Conflict copy</string>
+    <!-- Pictures (Phase 2b) -->
+    <string name="add_image">Add image</string>
+    <string name="take_photo">Take photo</string>
+    <string name="choose_from_gallery">Choose from gallery</string>
+    <string name="make_smaller">Make smaller before upload</string>
+    <string name="make_smaller_detail">Longest side 2000 px</string>
+    <string name="add_image_note_server">The image goes into this note\'s attachment folder on your Nextcloud. Offline, it waits on the phone and uploads with the next sync.</string>
+    <string name="add_image_note_local">The image is kept on this phone with the note. If you sync with Nextcloud later, it is uploaded with it.</string>
+    <string name="pictures_too_old_title">Pictures need a newer Notes app</string>
+    <string name="pictures_too_old">Pictures need the Notes app 4.12.3 or newer on your Nextcloud. Ask your Nextcloud\'s admin to update it.</string>
+    <string name="picture_loading">Loading…</string>
+    <string name="picture_not_on_server">Picture not found on the server</string>
+    <string name="picture_offline">Not downloaded yet · no connection</string>
+    <string name="picture_no_server">Picture not on this phone</string>
+    <string name="picture_too_old">Pictures need Notes 4.12.3 or newer on your Nextcloud</string>
+    <string name="picture_from_web">Pictures from the web are not loaded</string>
+    <string name="picture_failed">Couldn\'t load the picture</string>
+    <string name="picture_waiting">Waiting to upload</string>
+    <string name="picture_uploading">Uploading %1$d%%</string>
+    <string name="picture_adding">Adding picture…</string>
+    <string name="picture_too_big">This file is over 50 MB, too big to add.</string>
+    <string name="picture_not_a_picture">This isn\'t a picture the phone can read.</string>
+    <string name="picture_in_table">Pictures can\'t go inside a table.</string>
+    <string name="camera_permission_needed">The camera permission is needed to take a photo.</string>
+    <string name="no_camera_app">No camera app found.</string>
+    <string name="picture">Picture</string>
 </resources>

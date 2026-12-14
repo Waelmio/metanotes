@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -197,6 +199,10 @@ class PictureStore @Inject constructor(
             }
         }.also { downloads.remove("$noteId\n$link") }
     }
+
+    /** The pictures of note [noteId] waiting to be sent: their link → their row id (for the upload labels). */
+    fun waiting(noteId: Long): Flow<Map<String, Long>> =
+        db.attachments().observePending(noteId).map { rows -> rows.associate { it.target to it.id } }
 
     /** The phone's copy of [link], if it has one. */
     private suspend fun known(accountId: Long, noteId: Long, link: String): PictureResult? {

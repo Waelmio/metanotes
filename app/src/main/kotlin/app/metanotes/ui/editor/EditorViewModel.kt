@@ -1,12 +1,24 @@
 package app.metanotes.ui.editor
 
+import android.content.Context
+import app.metanotes.backend.ServerInfo
 import app.metanotes.data.AppSettings
+import app.metanotes.data.db.AccountType
+import app.metanotes.pictures.AddResult
+import app.metanotes.pictures.PictureStore
+import app.metanotes.pictures.UploadProgress
+import coil3.ImageLoader
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.InputStream
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import app.metanotes.data.MarkdownSymbols
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.metanotes.R
 import app.metanotes.data.EditBase
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.PendingDelete
@@ -40,6 +52,10 @@ class EditorViewModel @AssistedInject constructor(
     private val undoDelete: UndoDelete,
     private val settings: AppSettings,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val pictureStore: PictureStore,
+    uploadProgress: UploadProgress,
+    imageLoader: ImageLoader,
+    @param:ApplicationContext context: Context,
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
@@ -60,6 +76,64 @@ class EditorViewModel @AssistedInject constructor(
     val copyOpen: StateFlow<Boolean> = note
         .flatMapLatest { n -> n?.conflictOf?.let { owner -> repo.openConflicts(owner).map { noteId in it } } ?: flowOf(false) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Whether pictures can be added: always without a server; on a server, with Notes API 1.4 (unknown: tried). */
+    val picturesAllowed: StateFlow<Boolean> = repo.currentAccount
+        .map { a -> a == null || a.type == AccountType.LOCAL || a.apiVersion == null || ServerInfo.supportsPictures(a.apiVersion) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** True for a server account: the Add image sheet says where pictures go, and unsent ones are labelled. */
+    val onServer: StateFlow<Boolean> = repo.currentAccount
+        .map { it != null && it.type != AccountType.LOCAL }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val uploadsShown: StateFlow<Boolean> = repo.currentAccount
+        .map { a -> a != null && a.type != AccountType.LOCAL && (a.apiVersion == null || ServerInfo.supportsPictures(a.apiVersion)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Set by the screen: opens a picture full screen. */
+    var onOpenPicture: (String) -> Unit = {}
+
+    /** The editor's pictures for this note. */
+    val pictures = NotePictures(noteId, pictureStore, uploadProgress, imageLoader, context, viewModelScope, uploadsShown) { onOpenPicture(it) }
+
+    /** "Make smaller before upload", remembered. */
+    val shrinkPictures: StateFlow<Boolean> = settings.shrinkPictures.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setShrinkPictures(value: Boolean) = appScope.launch { settings.setShrinkPictures(value) }
+
+    /** A picture is being added (read, made smaller, stored). */
+    var addingPicture by mutableStateOf(false)
+        private set
+
+    private val _notices = Channel<Int>(Channel.BUFFERED)
+
+    /** Short messages for the screen to show (string resources). */
+    val notices = _notices.receiveAsFlow()
+
+    /**
+     * Adds a picture (from the gallery or the camera) to the note and puts its link on a line of its own after the
+     * cursor's line. [open] gives its bytes; [done] runs afterwards (to delete the camera's temporary file).
+     */
+    fun addPicture(mimeType: String?, open: () -> InputStream?, done: () -> Unit = {}) {
+        addingPicture = true
+        viewModelScope.launch {
+            try {
+                // (After the camera, Android may have restarted the app: the editor may still be loading.)
+                val e = androidx.compose.runtime.snapshotFlow { editor }.filterNotNull().first()
+                if (e.readOnly) return@launch
+                when (val r = pictureStore.add(noteId, mimeType, shrinkPictures.value, open)) {
+                    is AddResult.Added -> if (!e.insertImage(r.link)) _notices.send(R.string.picture_in_table)
+                    AddResult.TooBig -> _notices.send(R.string.picture_too_big)
+                    AddResult.NotAPicture -> _notices.send(R.string.picture_not_a_picture)
+                    AddResult.NoNote -> Unit
+                }
+            } finally {
+                addingPicture = false
+                done()
+            }
+        }
+    }
 
     /** The text the database had when the editor last read or wrote it. */
     private var shownText = ""

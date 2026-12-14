@@ -80,7 +80,10 @@ class MemoryBackend : NotesBackend {
 
     private fun etag() = "list-" + notes.values.joinToString { it.etag.orEmpty() }.hashCode()
 
-    override suspend fun checkServer() = ServerInfo("1.4", "Notes", ".md")
+    /** What `checkServer` answers. */
+    var info = ServerInfo("1.4", "Notes", ".md")
+
+    override suspend fun checkServer() = info
 
     override suspend fun listNotes(request: ListRequest): ListPage {
         requests += request

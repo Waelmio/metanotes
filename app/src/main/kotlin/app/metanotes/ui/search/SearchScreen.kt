@@ -62,22 +62,28 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.ui.tasks.DoneCircle
+import app.metanotes.ui.tasks.DueText
+import app.metanotes.ui.tasks.dueWords
+import app.metanotes.ui.tasks.listName
 import app.metanotes.ui.common.folderLabel
 import app.metanotes.ui.home.whenText
 import app.metanotes.ui.theme.LocalExtraColors
 
 /**
  * Search, as in the mockup: the query field with Back and Clear, filter chips, then "Notes · N" with each note's
- * title and matching line, the matches marked, and its folder and date. The mockup's "Tasks" group and its
- * All / Notes / Tasks chips come with the tasks.
+ * title and matching line, the matches marked, and its folder and date. With tasks on: All / Notes / Tasks chips
+ * and a "Tasks · N" group (tick or open each).
  */
 @Composable
-fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, vm: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Long) -> Unit = {}, vm: SearchViewModel = hiltViewModel()) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val folder by vm.folder.collectAsStateWithLifecycle()
     val favourites by vm.favouritesOnly.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
+    val taskResults by vm.taskResults.collectAsStateWithLifecycle()
+    val kind by vm.kind.collectAsStateWithLifecycle()
     val c = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -121,24 +127,88 @@ fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, vm: SearchViewM
                     Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
                 }
             }
-            Chips(folder, favourites, folders, onFolder = { vm.folder.value = it }, onFavourites = { vm.favouritesOnly.value = !favourites })
+            Chips(
+                folder, favourites, folders,
+                kind = kind.takeIf { taskResults.shown },
+                onKind = { vm.kind.value = it },
+                onFolder = { vm.folder.value = it },
+                onFavourites = { vm.favouritesOnly.value = !favourites },
+            )
             val terms = SearchText.terms(query)
+            val notes = if (kind == SearchKind.TASKS && taskResults.shown) emptyList() else results.hits
+            val tasks = if (kind == SearchKind.NOTES || !taskResults.shown) emptyList() else taskResults.hits
             when {
                 terms.isEmpty() -> Hint(stringResource(R.string.search_start))
-                results.query.trim() != query.trim() -> Unit // the results for the new text are on their way
-                results.hits.isEmpty() -> Hint(stringResource(R.string.search_nothing, query.trim()))
+                results.query.trim() != query.trim() || (taskResults.shown && taskResults.query.trim() != query.trim()) -> Unit // the results for the new text are on their way
+                notes.isEmpty() && tasks.isEmpty() -> Hint(
+                    stringResource(
+                        when {
+                            !taskResults.shown || kind == SearchKind.NOTES -> R.string.search_nothing
+                            kind == SearchKind.TASKS -> R.string.search_nothing_tasks
+                            else -> R.string.search_nothing_any
+                        },
+                        query.trim(),
+                    ),
+                )
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    item(key = "header") {
-                        Text(
-                            pluralStringResource(R.plurals.search_notes_count, results.hits.size, results.hits.size) +
-                                if (results.limited) " · " + stringResource(R.string.search_limited) else "",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
-                        )
+                    if (notes.isNotEmpty()) {
+                        item(key = "header") {
+                            Header(
+                                pluralStringResource(R.plurals.search_notes_count, notes.size, notes.size) +
+                                    if (results.limited) " · " + stringResource(R.string.search_limited) else "",
+                            )
+                        }
+                        items(notes, key = { it.id }) { hit -> HitRow(hit) { onOpenNote(hit.id) } }
                     }
-                    items(results.hits, key = { it.id }) { hit -> HitRow(hit) { onOpenNote(hit.id) } }
+                    if (tasks.isNotEmpty()) {
+                        item(key = "tasks-header") { Header(pluralStringResource(R.plurals.search_tasks_count, tasks.size, tasks.size)) }
+                        items(tasks, key = { "task-${it.id}" }) { hit ->
+                            TaskHitRow(hit, onToggle = { vm.setDone(hit.id, !hit.done) }, onOpen = { onOpenTask(hit.id) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+/** A task found: tick circle, title with the matches marked, "List · Today". */
+@Composable
+private fun TaskHitRow(hit: TaskHit, onToggle: () -> Unit, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val mark = LocalExtraColors.current.searchMark
+    val today = java.time.LocalDate.now()
+    val use24h = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        DoneCircle(hit.done, hit.priority, hit.list?.writable == true, onToggle)
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 8.dp)) {
+            Text(
+                if (hit.title.text.isEmpty()) AnnotatedString(stringResource(R.string.untitled)) else marked(hit.title, mark),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (hit.done) c.onSurfaceVariant else c.onSurface,
+                textDecoration = if (hit.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val due = hit.dueDay?.let { DueText.label(it, hit.dueMinute, today, use24h, dueWords()) }
+            val late = !hit.done && hit.dueDay != null && hit.dueDay <= today.toEpochDay()
+            Row(Modifier.padding(top = 2.dp)) {
+                Text(hit.list?.let { listName(it) }.orEmpty(), fontSize = 12.sp, color = c.onSurfaceVariant)
+                if (due != null) {
+                    Text(" · ", fontSize = 12.sp, color = c.onSurfaceVariant)
+                    Text(due, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (late) LocalExtraColors.current.attention else c.onSurfaceVariant)
                 }
             }
         }
@@ -157,12 +227,27 @@ private fun Hint(text: String) {
 
 /** "Any folder ▾" (a menu of folders) and "Favourites" (on or off). */
 @Composable
-private fun Chips(folder: FolderFilter, favourites: Boolean, folders: List<String>, onFolder: (FolderFilter) -> Unit, onFavourites: () -> Unit) {
+private fun Chips(
+    folder: FolderFilter,
+    favourites: Boolean,
+    folders: List<String>,
+    kind: SearchKind?,
+    onKind: (SearchKind) -> Unit,
+    onFolder: (FolderFilter) -> Unit,
+    onFavourites: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (kind != null) {
+            Chip(stringResource(R.string.search_all), selected = kind == SearchKind.ALL) { onKind(SearchKind.ALL) }
+            Chip(stringResource(R.string.tab_notes), selected = kind == SearchKind.NOTES) { onKind(SearchKind.NOTES) }
+            Chip(stringResource(R.string.tab_tasks), selected = kind == SearchKind.TASKS) { onKind(SearchKind.TASKS) }
+            // The folder and favourites filters are for notes.
+            if (kind == SearchKind.TASKS) return@Row
+        }
         Box {
             val label = when (folder) {
                 FolderFilter.Any -> stringResource(R.string.search_any_folder)

@@ -3,6 +3,8 @@ package app.metanotes.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.TasksRepository
+import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.NoteState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -16,9 +18,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** One note found: title and the line below it with the matches marked, folder and date. */
 data class SearchHit(
@@ -29,6 +33,23 @@ data class SearchHit(
     val modified: Long,
     val conflictCopy: Boolean,
 )
+
+/** One task found (mockup Search, "Tasks · N"). */
+data class TaskHit(
+    val id: Long,
+    val title: Highlighted,
+    val done: Boolean,
+    val priority: Int,
+    val dueDay: Long?,
+    val dueMinute: Int?,
+    val list: TaskListEntity?,
+)
+
+/** The tasks found for [query]; [shown] is false while tasks are off. */
+data class TaskResults(val query: String = "", val hits: List<TaskHit> = emptyList(), val shown: Boolean = false)
+
+/** The All / Notes / Tasks chips. */
+enum class SearchKind { ALL, NOTES, TASKS }
 
 /** What the search page shows. [query] is the text the results are for (the typing may be a bit ahead). */
 data class SearchResults(val query: String = "", val hits: List<SearchHit> = emptyList(), val limited: Boolean = false)
@@ -42,8 +63,9 @@ sealed interface FolderFilter {
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
-class SearchViewModel @Inject constructor(private val repo: NotesRepository) : ViewModel() {
+class SearchViewModel @Inject constructor(private val repo: NotesRepository, private val tasks: TasksRepository) : ViewModel() {
     val query = MutableStateFlow("")
+    val kind = MutableStateFlow(SearchKind.ALL)
     val folder = MutableStateFlow<FolderFilter>(FolderFilter.Any)
     val favouritesOnly = MutableStateFlow(false)
 
@@ -81,6 +103,29 @@ class SearchViewModel @Inject constructor(private val repo: NotesRepository) : V
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, SearchResults())
+
+    /** The found tasks, open ones first (as the search index orders them), titles with every word first. */
+    val taskResults: StateFlow<TaskResults> = combine(account.filterNotNull(), query.debounce(120)) { a, q -> a to q }
+        .flatMapLatest { (a, q) ->
+            if (!a.tasksOn) flowOf(TaskResults(q))
+            else {
+                val terms = SearchText.terms(q)
+                combine(tasks.search(a.id, SearchText.indexQuery(terms)), tasks.lists(a.id)) { rows, lists ->
+                    val byId = lists.associateBy { it.id }
+                    val hits = rows.map { r ->
+                        TaskHit(r.id, SearchText.highlight(r.summary, terms), r.done, r.priority, r.dueDay, r.dueMinute, byId[r.listId]) to
+                            SearchText.matchesAll(r.summary, terms)
+                    }.sortedWith(compareBy<Pair<TaskHit, Boolean>> { it.first.done }.thenByDescending { it.second }).map { it.first }
+                    TaskResults(q, hits, shown = true)
+                }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TaskResults())
+
+    fun setDone(id: Long, done: Boolean) {
+        viewModelScope.launch { tasks.setDone(id, done) }
+    }
 
     fun clear() {
         query.value = ""

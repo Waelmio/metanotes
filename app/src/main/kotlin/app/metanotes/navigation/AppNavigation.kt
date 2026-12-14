@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import app.metanotes.ui.home.MainTab
 import app.metanotes.ui.home.MainTabs
+import app.metanotes.ui.tasks.TaskDetailScreen
 import app.metanotes.ui.tasks.TasksHomeScreen
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +42,10 @@ data class PictureView(val noteId: Long, val link: String) : NavKey
 
 @Serializable
 data object Settings : NavKey
+
+/** A task's page. */
+@Serializable
+data class TaskDetail(val taskId: Long) : NavKey
 
 /** Search across the notes (opened from the home's search bar). */
 @Serializable
@@ -144,7 +149,7 @@ private fun NotesNavigation() {
                             onOpenSearch = { backStack.open(SearchPage) },
                         )
                         MainTab.TASKS -> TasksHomeScreen(
-                            onOpenTask = { },
+                            onOpenTask = { backStack.open(TaskDetail(it)) },
                             onOpenSearch = { backStack.open(SearchPage) },
                             onOpenSettings = { backStack.open(Settings) },
                         )
@@ -152,9 +157,12 @@ private fun NotesNavigation() {
                 })
             }
             entry<SearchPage> { key ->
-                SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) })
+                SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) }, onOpenTask = { backStack.open(TaskDetail(it)) })
             }
             entry<Licences> { key -> LicencesScreen(onBack = { backStack.close(key) }) }
+            entry<TaskDetail> { key ->
+                TaskDetailScreen(key.taskId, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+            }
             entry<NoteEditor> { key ->
                 NoteEditorScreen(
                     key.noteId,
@@ -180,6 +188,7 @@ private fun NotesNavigation() {
                     onLogInAgain = { backStack.open(Login(LoginMode.RELOGIN)) },
                     onReview = { backStack.open(Conflict(it)) },
                     onOpenNote = { backStack.open(NoteEditor(it)) },
+                    onOpenTask = { backStack.open(TaskDetail(it)) },
                 )
             }
             entry<Conflict> { key ->

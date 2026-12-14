@@ -370,6 +370,7 @@ data class TaskSearchRow(
     val description: String,
     val tags: String,
     val done: Boolean,
+    val priority: Int,
     val dueDay: Long?,
     val dueMinute: Int?,
 )
@@ -470,7 +471,7 @@ interface TaskDao {
 
     /** Tasks whose title, notes or tags match [query] (a search-index query, as for notes). Open first, then by due day. */
     @Query(
-        """SELECT t.id, t.listId, t.summary, t.description, t.tags, t.done, t.dueDay, t.dueMinute FROM tasks t
+        """SELECT t.id, t.listId, t.summary, t.description, t.tags, t.done, t.priority, t.dueDay, t.dueMinute FROM tasks t
            JOIN tasks_fts ON tasks_fts.rowid = t.id
            WHERE tasks_fts MATCH :query AND t.accountId = :accountId AND t.state != 'DELETED'
            ORDER BY t.done, t.dueDay IS NULL, t.dueDay, t.id DESC LIMIT :limit""",

@@ -156,11 +156,12 @@ object DueText {
         LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofPattern(if (use24h) "H:mm" else "h:mm a", locale))
 
     /** Late: past its due time, or its due day has passed (an all-day task is late from the next day). */
-    fun late(r: TaskRow, today: LocalDate, now: Long): Boolean {
-        if (r.done) return false
-        val at = r.dueAt
-        if (at != null) return at < now
-        val d = r.dueDay ?: return false
+    fun late(r: TaskRow, today: LocalDate, now: Long): Boolean = late(r.done, r.dueDay, r.dueAt, today, now)
+
+    fun late(done: Boolean, dueDay: Long?, dueAt: Long?, today: LocalDate, now: Long): Boolean {
+        if (done) return false
+        if (dueAt != null) return dueAt < now
+        val d = dueDay ?: return false
         return d < today.toEpochDay()
     }
 

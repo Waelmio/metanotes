@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.data.db.TaskState
+import androidx.compose.foundation.layout.size
 import app.metanotes.data.db.IssueRow
 import app.metanotes.data.db.NoteState
 import app.metanotes.data.db.SyncIssueKind
@@ -71,12 +73,15 @@ fun SyncStatusScreen(
     onLogInAgain: () -> Unit,
     onReview: (Long) -> Unit,
     onOpenNote: (Long) -> Unit,
+    onOpenTask: (Long) -> Unit = {},
     vm: SyncStatusViewModel = hiltViewModel(),
 ) {
     val account by vm.account.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val issues by vm.issues.collectAsStateWithLifecycle()
-    val waiting by vm.waiting.collectAsStateWithLifecycle()
+    val waitingNotes by vm.waiting.collectAsStateWithLifecycle()
+    val waitingTasks by vm.waitingTasks.collectAsStateWithLifecycle()
+    val waiting = waitingNotes.size + waitingTasks.size
     val c = MaterialTheme.colorScheme
 
     Surface(Modifier.fillMaxSize(), color = c.background) {
@@ -89,8 +94,8 @@ fun SyncStatusScreen(
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 val last = account?.lastFullSync
                 val lastText = if (last == null) stringResource(R.string.never_synced) else stringResource(R.string.last_full_sync, dayAndTime(last))
-                val waitingText = if (waiting.isEmpty()) stringResource(R.string.no_changes_waiting)
-                else pluralStringResource(R.plurals.changes_waiting, waiting.size, waiting.size)
+                val waitingText = if (waiting == 0) stringResource(R.string.no_changes_waiting)
+                else pluralStringResource(R.plurals.changes_waiting, waiting, waiting)
                 Text("$lastText · $waitingText", fontSize = 14.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp))
                 val r = sync.last
                 when {
@@ -104,7 +109,7 @@ fun SyncStatusScreen(
                 }
                 if (list != null) {
                     if (list.isEmpty()) {
-                        AllOk(inStep = waiting.isEmpty() && sync.last !is SyncResult.Failed)
+                        AllOk(inStep = waiting == 0 && sync.last !is SyncResult.Failed)
                     } else {
                         SectionTitle(stringResource(R.string.needs_attention, list.size))
                         for (issue in list) IssueCard(
@@ -114,19 +119,20 @@ fun SyncStatusScreen(
                             checking = vm.checkingCertificate,
                             certificateProblem = vm.certificateProblem?.let { stringResource(R.string.cert_check_failed, failureText(it)) },
                             onReview = { onReview(issue.noteId!!) },
-                            onOpen = { onOpenNote(issue.noteId!!) },
+                            onOpen = { issue.noteId?.let(onOpenNote) ?: issue.taskId?.let(onOpenTask) },
                             onDismiss = { vm.dismiss(issue) },
                         )
                     }
                 }
-                if (waiting.isNotEmpty()) {
-                    SectionTitle(stringResource(R.string.waiting_to_sync, waiting.size))
-                    for (w in waiting) WaitingRow(w) { onOpenNote(w.id) }
+                if (waiting > 0) {
+                    SectionTitle(stringResource(R.string.waiting_to_sync, waiting))
+                    for (w in waitingNotes) WaitingRow(w.title, w.state == NoteState.DELETED) { onOpenNote(w.id) }
+                    for (w in waitingTasks) WaitingRow(w.summary, w.state == TaskState.DELETED, task = true) { onOpenTask(w.id) }
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
             }
             HorizontalDivider(color = c.outlineVariant)
-            val problems = !list.isNullOrEmpty() || sync.last is SyncResult.Failed || waiting.isNotEmpty()
+            val problems = !list.isNullOrEmpty() || sync.last is SyncResult.Failed || waiting > 0
             Button(
                 onClick = { vm.retryNow() },
                 enabled = !sync.running && account?.serverUrl != null,
@@ -181,14 +187,16 @@ private fun IssueCard(
     val untitled = stringResource(R.string.untitled)
     val title = (issue.ownerTitle ?: issue.noteTitle ?: issue.taskTitle)?.ifEmpty { untitled } ?: untitled
     val isCopy = issue.noteState == NoteState.CONFLICT_COPY
-    val noteThere = issue.noteId != null && issue.noteState != null && issue.noteState != NoteState.DELETED
+    val taskThere = issue.taskId != null && issue.taskTitle != null
+    val noteThere = (issue.noteId != null && issue.noteState != null && issue.noteState != NoteState.DELETED) || taskThere
     val error = issue.kind == SyncIssueKind.LOGIN_REVOKED || issue.kind == SyncIssueKind.CERTIFICATE
     val (head, body) = when (issue.kind) {
         SyncIssueKind.LOGIN_REVOKED -> stringResource(R.string.issue_login_title) to stringResource(R.string.issue_login_text)
         SyncIssueKind.FILE_LOCKED ->
             (if (issue.noteId == null) stringResource(R.string.issue_locked_all_title) else stringResource(R.string.issue_locked_title, title)) to
                 stringResource(R.string.issue_locked_text)
-        SyncIssueKind.TWO_VERSIONS -> stringResource(R.string.issue_two_versions_title, title) to null
+        SyncIssueKind.TWO_VERSIONS -> stringResource(R.string.issue_two_versions_title, title) to
+            (if (issue.taskId != null) stringResource(R.string.issue_task_two_versions_text) else null)
         SyncIssueKind.REFUSED ->
             if (isCopy) stringResource(R.string.issue_read_only_title, title) to stringResource(R.string.issue_read_only_text)
             else stringResource(R.string.issue_refused_title, title) to stringResource(R.string.issue_refused_text, issue.message.trimEnd('.'))
@@ -225,6 +233,9 @@ private fun IssueCard(
             ) { Text(stringResource(R.string.issue_log_in_again), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             isCopy && (issue.kind == SyncIssueKind.TWO_VERSIONS || issue.kind == SyncIssueKind.REFUSED) ->
                 SmallButton(stringResource(R.string.conflict_review), buttons, onReview)
+            taskThere && (issue.kind == SyncIssueKind.TWO_VERSIONS || issue.kind == SyncIssueKind.REFUSED) ->
+                SmallButton(stringResource(R.string.issue_open), buttons, onOpen)
+            issue.kind == SyncIssueKind.LIST_REMOVED -> SmallButton(stringResource(R.string.issue_dismiss), buttons, onDismiss)
             issue.kind == SyncIssueKind.RECREATED || issue.kind == SyncIssueKind.NOT_DELETED -> Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (noteThere) SmallButton(stringResource(R.string.issue_open), Modifier, onOpen)
                 SmallButton(stringResource(R.string.issue_dismiss), Modifier, onDismiss)
@@ -243,10 +254,9 @@ private fun SmallButton(label: String, modifier: Modifier, onClick: () -> Unit) 
 }
 
 @Composable
-private fun WaitingRow(w: WaitingNote, onOpen: () -> Unit) {
+private fun WaitingRow(title: String, deleted: Boolean, task: Boolean = false, onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val attention = LocalExtraColors.current.attention
-    val deleted = w.state == NoteState.DELETED
     Column {
         Row(
             Modifier
@@ -257,8 +267,9 @@ private fun WaitingRow(w: WaitingNote, onOpen: () -> Unit) {
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (task) Icon(painterResource(R.drawable.ic_tasks), stringResource(R.string.tab_tasks), Modifier.padding(end = 10.dp).size(18.dp), tint = c.onSurfaceVariant)
             Text(
-                w.title.ifEmpty { stringResource(R.string.untitled) },
+                title.ifEmpty { stringResource(R.string.untitled) },
                 fontSize = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -1,0 +1,159 @@
+package app.metanotes.ui.tasks
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.TaskMerge
+import app.metanotes.backend.ical.TaskTime
+import app.metanotes.backend.ical.VTodo
+import app.metanotes.data.PendingTaskDelete
+import app.metanotes.data.TaskUndo
+import app.metanotes.data.TasksRepository
+import app.metanotes.data.db.TaskEntity
+import app.metanotes.data.db.TaskListEntity
+import app.metanotes.data.db.TaskRow
+import app.metanotes.data.db.TaskState
+import app.metanotes.di.ApplicationScope
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** A due or start date from the pickers: a day alone is all-day; with a time it is written in UTC (choice 15). */
+fun taskTime(date: LocalDate?, time: LocalTime?, zone: ZoneId = ZoneId.systemDefault()): TaskTime? = when {
+    date == null -> null
+    time == null -> TaskTime.Day(date)
+    else -> TaskTime.At(LocalDateTime.ofInstant(date.atTime(time).atZone(zone).toInstant(), ZoneOffset.UTC), TaskTime.Zone.Utc)
+}
+
+/** What the task page shows. */
+data class TaskDetailUi(
+    val loaded: Boolean = false,
+    val task: TaskEntity? = null,
+    val v: VTodo? = null,
+    val list: TaskListEntity? = null,
+    val subtasks: List<TaskRow> = emptyList(),
+    /** The fields that differ in the phone's kept version (choice 9); empty without a conflict. */
+    val conflict: List<TaskMerge.Field> = emptyList(),
+) {
+    val gone: Boolean get() = loaded && (task == null || task.state == TaskState.DELETED)
+    val writable: Boolean get() = list?.writable == true
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel(assistedFactory = TaskDetailViewModel.Factory::class)
+class TaskDetailViewModel @AssistedInject constructor(
+    @Assisted val taskId: Long,
+    private val repo: TasksRepository,
+    private val undo: TaskUndo,
+    @param:ApplicationScope private val appScope: CoroutineScope,
+) : ViewModel() {
+    @AssistedFactory
+    interface Factory {
+        fun create(taskId: Long): TaskDetailViewModel
+    }
+
+    val ui: StateFlow<TaskDetailUi> = repo.observeTask(taskId).flatMapLatest { t ->
+        if (t == null) flowOf(TaskDetailUi(loaded = true))
+        else {
+            val subs = repo.rows(t.accountId).map { rows ->
+                rows.filter { it.listId == t.listId && it.parentUid == t.uid }.sortedWith(compareBy<TaskRow> { it.done }.then(TaskViews.order))
+            }
+            combine(subs, flowOf(t.listId).map { repo.list(it) }) { s, l ->
+                TaskDetailUi(
+                    loaded = true,
+                    task = t,
+                    v = VTodo.parse(t.ics),
+                    list = l,
+                    subtasks = s,
+                    conflict = if (t.conflictIcs != null) repo.conflictFields(t) else emptyList(),
+                )
+            }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, TaskDetailUi())
+
+    // Title and notes are saved after a short pause in typing, and when the page closes.
+    private var pending: Pair<String?, String?> = null to null
+    private var saveJob: Job? = null
+
+    fun setTitle(s: String) = typed(s, pending.second)
+    fun setNotes(s: String) = typed(pending.first, s)
+
+    private fun typed(title: String?, notes: String?) {
+        pending = title to notes
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(600)
+            save()
+        }
+    }
+
+    private suspend fun save() {
+        val (title, notes) = pending
+        pending = null to null
+        if (title == null && notes == null) return
+        repo.edit(taskId) { ics ->
+            var x = ics
+            if (title != null) x = ICalEdit.summary(x, title.trim())
+            if (notes != null) x = ICalEdit.description(x, notes.trimEnd().ifEmpty { null })
+            x
+        }
+    }
+
+    override fun onCleared() {
+        if (pending != (null to null)) appScope.launch { save() }
+    }
+
+    private fun change(f: (String) -> String) {
+        appScope.launch { repo.edit(taskId, f) }
+    }
+
+    fun setDone(done: Boolean) = appScope.launch { repo.setDone(taskId, done) }
+    fun setSubDone(id: Long, done: Boolean) = appScope.launch { repo.setDone(id, done) }
+    fun setDue(t: TaskTime?) = change { ICalEdit.due(it, t) }
+    fun setStart(t: TaskTime?) = change { ICalEdit.start(it, t) }
+    fun setPriority(p: Int) = change { ICalEdit.priority(it, p) }
+    fun setTags(tags: List<String>) = change { ICalEdit.categories(it, tags) }
+
+    fun addSubtask(title: String) {
+        val t = ui.value.task ?: return
+        if (title.isBlank()) return
+        appScope.launch { repo.add(t.listId, title, parentUid = t.uid) }
+    }
+
+    suspend fun subtaskCount(): Int = repo.subtaskCount(taskId)
+
+    /** Deletes the task (and its subtasks) and offers "Undo" on the Tasks home (choice 22). */
+    fun delete(onDone: () -> Unit) {
+        val title = ui.value.task?.summary.orEmpty()
+        saveJob?.cancel()
+        pending = null to null
+        appScope.launch {
+            val ids = repo.delete(taskId)
+            if (ids.isNotEmpty()) undo.offer(PendingTaskDelete(title, ids))
+        }
+        onDone()
+    }
+
+    fun useMine() = appScope.launch { repo.useMine(taskId) }
+    fun keepThis() = appScope.launch { repo.keepThis(taskId) }
+}

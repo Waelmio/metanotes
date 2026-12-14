@@ -30,6 +30,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,7 +99,24 @@ fun TasksHomeScreen(
         return
     }
     val byDate = ui.view == TaskView.BY_DATE
+    val snackbar = remember { SnackbarHostState() }
+    val deletedText = stringResource(R.string.task_deleted)
+    val undoText = stringResource(R.string.undo)
+    // "Task deleted · Undo" for 10 seconds; leaving the page while it shows ends the chance to undo.
+    LaunchedEffect(Unit) {
+        vm.pendingDelete.filterNotNull().collect { p ->
+            var undone = false
+            try {
+                undone = withTimeoutOrNull(10_000) {
+                    snackbar.showSnackbar(deletedText, undoText, duration = SnackbarDuration.Indefinite)
+                } == SnackbarResult.ActionPerformed
+            } finally {
+                if (undone) vm.undoDelete(p) else vm.finishDelete(p)
+            }
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (byDate && ui.defaultList != null) {
                 FloatingActionButton(
@@ -365,7 +389,7 @@ fun TaskLine(
     val r = item.row
     val sub = item.depth > 0
     Row(Modifier.fillMaxWidth().padding(start = (6 + 32 * item.depth.coerceAtMost(2)).dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DoneCircle(r, writable, onToggle)
+        DoneCircle(r.done, r.priority, writable, onToggle)
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
             Text(
                 r.summary.ifBlank { stringResource(R.string.untitled) },
@@ -416,16 +440,16 @@ fun TaskLine(
 
 /** The round tick box: filled with a check when done, otherwise a ring in the priority's colour (choice 13). */
 @Composable
-fun DoneCircle(r: TaskRow, enabled: Boolean, onToggle: () -> Unit, size: Int = 22) {
+fun DoneCircle(isDone: Boolean, priority: Int, enabled: Boolean, onToggle: () -> Unit, size: Int = 22) {
     val c = MaterialTheme.colorScheme
     val extra = LocalExtraColors.current
-    val label = stringResource(if (r.done) R.string.mark_not_done else R.string.mark_done)
-    val ring = when (TaskViews.band(r.priority)) {
+    val label = stringResource(if (isDone) R.string.mark_not_done else R.string.mark_done)
+    val ring = when (TaskViews.band(priority)) {
         TaskViews.Band.HIGH -> extra.attention
         TaskViews.Band.MEDIUM -> c.primary
         else -> c.onSurfaceVariant
     }
-    val fill = when (TaskViews.band(r.priority)) {
+    val fill = when (TaskViews.band(priority)) {
         TaskViews.Band.HIGH -> extra.attention.copy(alpha = 0.14f)
         TaskViews.Band.MEDIUM -> c.primary.copy(alpha = 0.12f)
         else -> Color.Transparent
@@ -438,7 +462,7 @@ fun DoneCircle(r: TaskRow, enabled: Boolean, onToggle: () -> Unit, size: Int = 2
     ) {
         Canvas(Modifier.size(size.dp)) {
             val rad = this.size.minDimension / 2
-            if (r.done) {
+            if (isDone) {
                 drawCircle(done, rad)
                 val p = Path().apply {
                     moveTo(this@Canvas.size.width * 0.30f, this@Canvas.size.height * 0.51f)

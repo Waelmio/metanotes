@@ -7,6 +7,8 @@ import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.TaskView
+import app.metanotes.data.PendingTaskDelete
+import app.metanotes.data.TaskUndo
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
@@ -70,6 +72,7 @@ class TasksViewModel @Inject constructor(
     private val repo: TasksRepository,
     private val settings: AppSettings,
     private val scheduler: SyncScheduler,
+    private val undo: TaskUndo,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -124,13 +127,20 @@ class TasksViewModel @Inject constructor(
      * Adds a task from quick add. [time] with [date] is a moment in the phone's zone, written in UTC (choice 15);
      * a date alone is all-day. Returns the new task's id.
      */
-    suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, parentUid: String?): Long? {
-        val due: TaskTime? = when {
-            date == null -> null
-            time == null -> TaskTime.Day(date)
-            else -> TaskTime.At(LocalDateTime.ofInstant(date.atTime(time).atZone(ZoneId.systemDefault()).toInstant(), ZoneOffset.UTC), TaskTime.Zone.Utc)
-        }
-        return repo.add(listId, title, due, tags, priority, parentUid)
+    suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, parentUid: String?): Long? =
+        repo.add(listId, title, taskTime(date, time), tags, priority, parentUid)
+
+    /** A deletion that "Undo" can still bring back (choice 22). */
+    val pendingDelete: StateFlow<PendingTaskDelete?> = undo.pending
+
+    fun undoDelete(p: PendingTaskDelete) = appScope.launch {
+        repo.undoDelete(p.ids)
+        undo.release(p)
+    }
+
+    fun finishDelete(p: PendingTaskDelete) = appScope.launch {
+        undo.release(p)
+        repo.finishDelete(p.ids)
     }
 
     /** Now, in milliseconds (for "late"). */

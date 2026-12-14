@@ -12,6 +12,8 @@ import app.metanotes.backend.CertificateTrust
 import app.metanotes.sync.BackendProvider
 import app.metanotes.ui.login.CertificateQuestion
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.TasksRepository
+import app.metanotes.data.db.WaitingTask
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.IssueRow
 import app.metanotes.data.db.WaitingNote
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,6 +40,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class SyncStatusViewModel @Inject constructor(
     private val repo: NotesRepository,
+    private val tasks: TasksRepository,
     private val notesSync: NotesSync,
     private val scheduler: SyncScheduler,
     private val backends: BackendProvider,
@@ -54,6 +58,11 @@ class SyncStatusViewModel @Inject constructor(
 
     val waiting: StateFlow<List<WaitingNote>> = repo.currentAccount
         .flatMapLatest { a -> if (a == null) emptyFlow() else repo.waiting(a.id) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Tasks with changes not sent yet (an empty list while tasks are off). */
+    val waitingTasks: StateFlow<List<WaitingTask>> = repo.currentAccount
+        .flatMapLatest { a -> if (a == null || !a.tasksOn) flowOf(emptyList()) else tasks.waiting(a.id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun retryNow() = scheduler.syncNow()

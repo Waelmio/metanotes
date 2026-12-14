@@ -17,6 +17,8 @@ import okhttp3.tls.HeldCertificate
  */
 class FakeServer(
     val store: FakeNotesStore = FakeNotesStore(),
+    /** Task lists and tasks (CalDAV); empty until [FakeTasksStore.seed] or the control page adds some. */
+    val tasks: FakeTasksStore = FakeTasksStore(),
     val user: String = DEFAULT_USER,
     val password: String = DEFAULT_PASSWORD,
     private val ca: HeldCertificate,
@@ -47,7 +49,7 @@ class FakeServer(
     fun start(apiPort: Int = 0, controlPort: Int = 0, selfSignedPort: Int = 0) {
         val certs = HandshakeCertificates.Builder().heldCertificate(serverCertificate, ca.certificate).build()
         api.useHttps(certs.sslSocketFactory())
-        api.dispatcher = NotesApiDispatcher(store, logins)
+        api.dispatcher = NotesApiDispatcher(store, logins, CalDavDispatcher(tasks, user))
         api.start(LOOPBACK, apiPort)
         if (selfSigned != null) startSelfSigned(selfSignedPort)
         control.dispatcher = ControlPage(store, logins, this)
@@ -62,7 +64,7 @@ class FakeServer(
         )
         val s = MockWebServer()
         s.useHttps(factory)
-        s.dispatcher = NotesApiDispatcher(store, logins)
+        s.dispatcher = NotesApiDispatcher(store, logins, CalDavDispatcher(tasks, user))
         s.start(LOOPBACK, port)
         selfApi = s
         selfFactory = factory
@@ -173,13 +175,15 @@ object Main {
         val controlPort = args.getOrNull(1)?.toIntOrNull() ?: 8081
         val selfPort = args.getOrNull(2)?.toIntOrNull() ?: 8444
         val store = FakeNotesStore().apply { seed() }
+        val tasks = FakeTasksStore().apply { seed() }
         val dir = File("local")
         val selfSigned = FakeServer.loadOrCreateSelfSigned(dir, "A") to FakeServer.loadOrCreateSelfSigned(dir, "B")
-        val server = FakeServer(store, ca = FakeServer.loadOrCreateCa(dir), selfSigned = selfSigned)
+        val server = FakeServer(store, tasks, ca = FakeServer.loadOrCreateCa(dir), selfSigned = selfSigned)
         server.start(apiPort, controlPort, selfPort)
         println("metanotes fake server is running.")
         println("  On the virtual phone: server https://10.0.2.2:$apiPort (trusted by debug builds) or https://10.0.2.2:$selfPort (self-signed)")
         println("  User ${server.user}, web password ${server.logins.webPassword}, app password ${server.password}")
+        println("  Tasks (CalDAV): https://10.0.2.2:$apiPort/remote.php/dav/ with the same login")
         println("  Control page on this PC: ${server.controlUrl}")
         println("Stop it with Ctrl+C.")
         Thread.currentThread().join()

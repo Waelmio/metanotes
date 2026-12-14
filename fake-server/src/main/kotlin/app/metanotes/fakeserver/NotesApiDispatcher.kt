@@ -26,6 +26,8 @@ import mockwebserver3.RecordedRequest
 class NotesApiDispatcher(
     private val store: FakeNotesStore,
     private val logins: FakeLogins,
+    /** Tasks over CalDAV (`/remote.php/dav`), with the same login and switches; null = no tasks on this server. */
+    private val caldav: CalDavDispatcher? = null,
 ) : Dispatcher() {
     private val loginPages = LoginPages(logins)
 
@@ -41,6 +43,14 @@ class NotesApiDispatcher(
     private fun handle(request: RecordedRequest): MockResponse {
         val path = request.url.encodedPath
         loginPages.handle(request)?.let { return it }
+        if (caldav != null && caldav.handles(path)) {
+            if (path.startsWith("/.well-known/")) return caldav.handle(request)
+            if (store.revoked || !authorized(request)) {
+                return MockResponse.Builder().code(401).addHeader("WWW-Authenticate", "Basic realm=\"Nextcloud\"").body("Not logged in").build()
+            }
+            if (store.locked) return plain(423, "The file is locked (simulated).")
+            return caldav.handle(request)
+        }
         if (!path.startsWith(BASE)) return plain(404, "Not found")
         val level = store.apiLevel
         val versions = level.header ?: return plain(404, "Not found (no Notes app on this fake server)")

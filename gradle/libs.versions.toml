@@ -24,6 +24,10 @@ work = "2.12.0"
 zxing = "3.5.4"
 camerax = "1.7.0"
 browser = "1.10.0"
+# Tasks (Phase 3): CalDAV with dav4jvm (MPL-2.0, bitfire, JitPack only), which uses Ktor (Apache-2.0); Ktor runs on
+# our own OkHttp client. Checked 2026-12-14: dav4jvm 5.0.0 (2026-10-22) and Ktor 3.6.2 (2026-11-26) are the latest.
+dav4jvm = "5.0.0"
+ktor = "3.6.2"
 
 [libraries]
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
@@ -69,6 +73,8 @@ zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+dav4jvm = { module = "com.github.bitfireAT:dav4jvm", version.ref = "dav4jvm" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 
 [plugins]

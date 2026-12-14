@@ -82,6 +82,11 @@ androidComponents {
     }
 }
 
+// dav4jvm (tasks, in backend) brings xpp3, an XML parser for the PC. Android has its own (the same classes), so it is left out.
+configurations.configureEach {
+    exclude(group = "org.ogce", module = "xpp3")
+}
+
 dependencies {
     implementation(project(":editor-core"))
     implementation(project(":editor-ui"))

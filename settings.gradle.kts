@@ -11,6 +11,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // dav4jvm (CalDAV for tasks) is published only on JitPack. Only that one library is taken from there.
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.bitfireAT") }
+        }
     }
 }
 

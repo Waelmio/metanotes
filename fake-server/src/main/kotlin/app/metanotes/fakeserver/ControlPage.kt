@@ -14,6 +14,7 @@ import mockwebserver3.RecordedRequest
  * no JavaScript. Every form posts and comes back to the page.
  */
 class ControlPage(private val store: FakeNotesStore, private val logins: FakeLogins, private val server: FakeServer) : Dispatcher() {
+    private val tasks get() = server.tasks
     private val apiUrl get() = "https://10.0.2.2:${server.apiPort}"
     private val selfUrl get() = "https://10.0.2.2:${server.selfSignedPort}"
 
@@ -73,11 +74,39 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
             "/note/add" -> store.add((form["content"] ?: "").replace("\r\n", "\n"), form["category"] ?: "")
             "/fill" -> store.addMany(form["count"]?.toIntOrNull()?.coerceIn(1, 5000) ?: 50)
             "/clear" -> store.clear()
+            "/task/save" -> {
+                val list = form["list"] ?: ""
+                val name = form["name"] ?: ""
+                val old = tasks.get(list, name)
+                if (old != null) {
+                    val summary = form["summary"] ?: ""
+                    if (summary != (FakeIcs.value(old.ics, "SUMMARY") ?: "").replace("\\,", ",").replace("\\;", ";")) tasks.setSummary(list, name, summary)
+                    val done = form["done"] == "on"
+                    if (done != (FakeIcs.value(old.ics, "STATUS") == "COMPLETED")) tasks.setDone(list, name, done)
+                    if ((form["due"] ?: "").trim() != (form["dueWas"] ?: "").trim()) tasks.setDue(list, name, form["due"] ?: "")
+                }
+            }
+            "/task/raw" -> tasks.replace(form["list"] ?: "", form["name"] ?: "", form["ics"] ?: "")
+            "/task/delete" -> tasks.delete(form["list"] ?: "", form["name"] ?: "", null)
+            "/task/add" -> tasks.addTask(form["list"] ?: "", form["summary"]?.ifBlank { null } ?: "New task from the server")
+            "/tasklist/save" -> {
+                val id = form["list"] ?: ""
+                tasks.setReadOnly(id, form["readonly"] == "on")
+                form["name"]?.takeIf { it.isNotBlank() && it != tasks.list(id)?.name }?.let { tasks.rename(id, it) }
+            }
+            "/tasklist/add" -> form["name"]?.takeIf { it.isNotBlank() }?.let { n ->
+                val id = n.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "list" } + "-" + (tasks.lists().size + 1)
+                tasks.addList(id, n, form["color"]?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) } ?: "#0082C9")
+            }
+            "/tasklist/remove" -> tasks.removeList(form["list"] ?: "")
+            "/tasks/seed" -> tasks.seed()
+            "/tasks/clear" -> tasks.clear()
             "/switches" -> {
                 store.revoked = form["revoked"] == "on"
                 store.locked = form["locked"] == "on"
                 store.slowMillis = form["slow"]?.toLongOrNull()?.coerceIn(0, 60_000) ?: 0
                 store.oldPictureNames = form["oldPictures"] == "on"
+                tasks.tokensExpired = form["tokensExpired"] == "on"
                 store.apiLevel = form["api"]?.let { runCatching { ApiLevel.valueOf(it) }.getOrNull() } ?: ApiLevel.CURRENT
             }
             else -> return MockResponse.Builder().code(404).body("Not found").build()
@@ -141,6 +170,7 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
         append("</select></label><br>")
         append("<label><input type=checkbox name=oldPictures ${if (store.oldPictureNames) "checked" else ""}> Notes 6.0 or older: pictures get a random name next to the note, and can't be deleted one by one</label><br>")
         append("<span class=meta>Notes app settings (changed from the app): folder <b>${esc(store.notesPath)}</b>, new notes end in <b>${esc(store.fileSuffix)}</b></span><br>")
+        append("<label><input type=checkbox name=tokensExpired ${if (tasks.tokensExpired) "checked" else ""}> Tasks: sync tokens expired (the app must read whole lists again)</label><br>")
         append("<button>Apply</button></fieldset></form>")
         append("<form method=post action=/note/add><fieldset><legend>New note</legend>")
         append("<textarea name=content placeholder='First line is the title'></textarea>")
@@ -151,6 +181,7 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
         append("<details><summary>Last ${log.size} requests from the app</summary><pre class=meta>")
         for (l in log) append(esc(l)).append('\n')
         append("</pre></details>")
+        taskSection()
         val notes = store.all()
         val files = store.allFiles()
         if (files.isNotEmpty()) {
@@ -176,6 +207,56 @@ class ControlPage(private val store: FakeNotesStore, private val logins: FakeLog
             append("</fieldset></form>")
         }
         append("</body></html>")
+    }
+
+    /** Task lists and tasks (CalDAV), as Nextcloud Tasks would see them. */
+    private fun StringBuilder.taskSection() {
+        val lists = tasks.lists()
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
+        append("<h2>Tasks: ${lists.size} calendars</h2>")
+        append("<p class=meta>CalDAV at ${esc(apiUrl)}/remote.php/dav/ with the same login. Due: <code>2026-12-14 18:00</code> (this PC's time), <code>2026-12-14</code> (all day) or empty.</p>")
+        append("<form method=post action=/tasks/seed style='display:inline'><button>Reset to the sample tasks</button></form>")
+        append("<form method=post action=/tasks/clear style='display:inline'><button>Delete all calendars</button></form>")
+        append("<form method=post action=/tasklist/add style='display:inline'> <input type=text name=name placeholder='New list name' style='width:140px'> <input type=text name=color value='#0082C9' style='width:70px'> <button>Add list</button></form>")
+        for (l in lists) {
+            append("<fieldset><legend><span style='color:${esc(l.color)}'>●</span> ${esc(l.name)} <span class=meta>(${esc(l.id)} · takes ${l.components.joinToString()} · ${esc(l.syncToken)})</span></legend>")
+            append("<form method=post action=/tasklist/save><input type=hidden name=list value='${esc(l.id)}'>Name <input type=text name=name value='${esc(l.name)}'> ")
+            append("<label><input type=checkbox name=readonly ${if (l.readOnly) "checked" else ""}> read-only for the app</label> <button>Save list</button><button formaction=/tasklist/remove>Remove list</button></form>")
+            for (o in tasks.objects(l.id)) {
+                if (!o.isTask) {
+                    append("<p class=meta>Event ${esc(o.name)}: ${esc(FakeIcs.value(o.ics, "SUMMARY") ?: "")}</p>")
+                    continue
+                }
+                val summary = (FakeIcs.value(o.ics, "SUMMARY") ?: "").replace("\\,", ",").replace("\\;", ";").replace("\\n", " ")
+                val done = FakeIcs.value(o.ics, "STATUS") == "COMPLETED"
+                val due = dueText(o.ics, fmt)
+                val parent = FakeIcs.value(o.ics, "RELATED-TO")
+                append("<form method=post action=/task/save style='margin:6px 0;padding-left:${if (parent != null) 28 else 0}px'>")
+                append("<input type=hidden name=list value='${esc(l.id)}'><input type=hidden name=name value='${esc(o.name)}'><input type=hidden name=dueWas value='${esc(due)}'>")
+                append("<label><input type=checkbox name=done ${if (done) "checked" else ""}></label> ")
+                append("<input type=text name=summary value='${esc(summary)}' style='width:260px'> due <input type=text name=due value='${esc(due)}' style='width:130px'> ")
+                append("<button>Save</button><button formaction=/task/delete>Delete</button> <span class=meta>etag ${o.etag.take(8)}</span>")
+                append("<details><summary class=meta>Text (${esc(o.name)})</summary><textarea name=ics style='height:220px'>${esc(o.ics)}</textarea><button formaction=/task/raw>Save text as is</button></details>")
+                append("</form>")
+            }
+            append("<form method=post action=/task/add><input type=hidden name=list value='${esc(l.id)}'><input type=text name=summary placeholder='New task' style='width:260px'> <button>Add task</button></form>")
+            append("</fieldset>")
+        }
+    }
+
+    /** The task's due date as typed on this page. */
+    private fun dueText(ics: String, fmt: DateTimeFormatter): String {
+        val unfolded = ics.replace("\r\n ", "")
+        val line = unfolded.lineSequence().map { it.trimEnd('\r') }.firstOrNull { it.startsWith("DUE:") || it.startsWith("DUE;") } ?: return ""
+        val v = line.substringAfter(':')
+        return when {
+            v.length == 8 -> "${v.substring(0, 4)}-${v.substring(4, 6)}-${v.substring(6, 8)}"
+            v.endsWith("Z") -> fmt.format(java.time.LocalDateTime.parse(v.removeSuffix("Z"), DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")).toInstant(java.time.ZoneOffset.UTC))
+            else -> {
+                val zone = Regex("TZID=([^;:]+)").find(line)?.groupValues?.get(1)?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+                fmt.format(java.time.LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")).atZone(zone))
+            }
+        }
     }
 
     private fun html(s: String) = MockResponse.Builder().code(200).addHeader("Content-Type", "text/html; charset=utf-8").body(s).build()

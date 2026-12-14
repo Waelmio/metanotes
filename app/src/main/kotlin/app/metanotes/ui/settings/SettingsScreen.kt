@@ -195,7 +195,7 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
-/** Settings, as in the mockup: Account, Sync, Notes, Appearance, About. The mockup's Tasks section comes with the tasks. */
+/** Settings, as in the mockup: Account, Sync, Notes, Appearance, About. Tasks and reminders since Phase 3. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -291,6 +291,8 @@ fun SettingsScreen(
                 }
             }
 
+            if (a != null) TasksSettingsSection(a)
+
             Group(stringResource(R.string.settings_appearance))
             SettingRow(onClick = { dialog = "theme" }) {
                 Label(stringResource(R.string.settings_theme), null, Modifier.weight(1f))
@@ -359,7 +361,7 @@ private fun themeText(t: ThemeChoice) = stringResource(
 
 /** A section title in the accent colour ("Account", "Sync"…). */
 @Composable
-private fun Group(title: String) {
+internal fun Group(title: String) {
     Text(
         title,
         fontSize = 13.sp,
@@ -371,7 +373,7 @@ private fun Group(title: String) {
 
 /** One settings row, at least 52 dp high, the whole row tappable when it does something. */
 @Composable
-private fun SettingRow(onClick: (() -> Unit)? = null, role: Role = Role.Button, content: @Composable RowScope.() -> Unit) {
+internal fun SettingRow(onClick: (() -> Unit)? = null, role: Role = Role.Button, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -384,7 +386,7 @@ private fun SettingRow(onClick: (() -> Unit)? = null, role: Role = Role.Button, 
 }
 
 @Composable
-private fun Label(title: String, subtitle: String?, modifier: Modifier) {
+internal fun Label(title: String, subtitle: String?, modifier: Modifier) {
     Column(modifier) {
         Text(title, fontSize = 16.sp)
         if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -392,13 +394,13 @@ private fun Label(title: String, subtitle: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun Value(text: String) {
+internal fun Value(text: String) {
     Text(text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
 }
 
 /** Two or three joined buttons, one chosen (the mockup's Grid | List). */
 @Composable
-private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
     Row(Modifier.padding(start = 12.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
@@ -420,7 +422,7 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
 
 /** A list of choices in a dialog; choosing one closes it. */
 @Composable
-private fun ChoiceDialog(title: String, options: List<String>, selected: Int, help: String? = null, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
+internal fun ChoiceDialog(title: String, options: List<String>, selected: Int, help: String? = null, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

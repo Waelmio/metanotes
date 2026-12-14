@@ -2,6 +2,9 @@ package app.metanotes.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import app.metanotes.ui.home.MainTab
+import app.metanotes.ui.home.MainTabs
+import app.metanotes.ui.tasks.TasksHomeScreen
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -132,12 +135,21 @@ private fun NotesNavigation() {
         ),
         entryProvider = entryProvider {
             entry<NotesHome> {
-                NotesHomeScreen(
-                    onOpenNote = { backStack.open(NoteEditor(it)) },
-                    onOpenSettings = { backStack.open(Settings) },
-                    onOpenSyncStatus = { backStack.open(SyncStatusPage) },
-                    onOpenSearch = { backStack.open(SearchPage) },
-                )
+                MainTabs(content = { t ->
+                    when (t) {
+                        MainTab.NOTES -> NotesHomeScreen(
+                            onOpenNote = { backStack.open(NoteEditor(it)) },
+                            onOpenSettings = { backStack.open(Settings) },
+                            onOpenSyncStatus = { backStack.open(SyncStatusPage) },
+                            onOpenSearch = { backStack.open(SearchPage) },
+                        )
+                        MainTab.TASKS -> TasksHomeScreen(
+                            onOpenTask = { },
+                            onOpenSearch = { backStack.open(SearchPage) },
+                            onOpenSettings = { backStack.open(Settings) },
+                        )
+                    }
+                })
             }
             entry<SearchPage> { key ->
                 SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) })

@@ -1,0 +1,170 @@
+package app.metanotes.ui.tasks
+
+import app.metanotes.data.db.TaskListEntity
+import app.metanotes.data.db.TaskRow
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** A task as a row of a view: how deep it sits under other tasks, and its subtasks' count. */
+data class TaskItem(
+    val row: TaskRow,
+    val depth: Int = 0,
+    /** Direct subtasks: done and all. */
+    val subsDone: Int = 0,
+    val subsTotal: Int = 0,
+)
+
+/** The Lists view of one list. */
+data class ListView(val open: List<TaskItem>, val completed: List<TaskItem>)
+
+enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
+
+data class DateSection(val group: DateGroup, val items: List<TaskItem>)
+
+/** By date's filter chips (choice 24): high priority, and tags (all chosen ones must be on the task). */
+data class DateFilter(val highOnly: Boolean = false, val tags: Set<String> = emptySet())
+
+/** Builds the two views of the Tasks home from the rows (pure, so tested on the PC). */
+object TaskViews {
+    /** Priority bands (choice 13): 1–4 high, 5 medium, 6–9 low, 0 none. */
+    enum class Band { HIGH, MEDIUM, LOW, NONE }
+
+    fun band(priority: Int): Band = when (priority) {
+        in 1..4 -> Band.HIGH
+        5 -> Band.MEDIUM
+        in 6..9 -> Band.LOW
+        else -> Band.NONE
+    }
+
+    /**
+     * Open tasks' order (choice 12): by due (earliest first, so late ones lead; a time before the same day's
+     * all-day; no date last), then priority, then the manual order other apps set, then the title.
+     */
+    val order: Comparator<TaskRow> = compareBy<TaskRow>(
+        { it.dueDay == null },
+        { it.dueDay },
+        { it.dueMinute ?: (24 * 60) },
+        { band(it.priority).ordinal },
+        { it.sortOrder == null },
+        { it.sortOrder },
+        { it.summary.lowercase() },
+    ).thenBy { it.id }
+
+    /** Done tasks: most recently done first. */
+    private val doneOrder: Comparator<TaskRow> = compareByDescending<TaskRow> { it.completedAt ?: Long.MIN_VALUE }.thenByDescending { it.modified }
+
+    /** Subtasks of each task (by UID) in the rows given, without loops. */
+    private fun children(rows: List<TaskRow>): Map<String, List<TaskRow>> {
+        val uids = rows.map { it.uid }.toSet()
+        return rows.filter { it.parentUid != null && it.parentUid != it.uid && it.parentUid in uids }.groupBy { it.parentUid!! }
+    }
+
+    private fun topLevel(rows: List<TaskRow>): List<TaskRow> {
+        val byUid = rows.associateBy { it.uid }
+        return rows.filter { r ->
+            // A task whose parent is missing (or a loop of parents) shows at the top.
+            var p = r.parentUid?.let { byUid[it] }
+            val seen = mutableSetOf(r.uid)
+            while (p != null && seen.add(p.uid)) p = p.parentUid?.let { byUid[it] }
+            r.parentUid == null || r.parentUid !in byUid || p != null
+        }
+    }
+
+    private fun item(r: TaskRow, depth: Int, kids: Map<String, List<TaskRow>>): TaskItem {
+        val k = kids[r.uid].orEmpty()
+        return TaskItem(r, depth, k.count { it.done }, k.size)
+    }
+
+    fun listView(rows: List<TaskRow>, listId: Long): ListView {
+        val inList = rows.filter { it.listId == listId }
+        val kids = children(inList)
+        val top = topLevel(inList)
+        val open = ArrayList<TaskItem>()
+        val seen = HashSet<Long>()
+        fun add(r: TaskRow, depth: Int) {
+            if (!seen.add(r.id)) return
+            open += item(r, depth, kids)
+            if (r.hideSubtasks) return
+            val k = kids[r.uid].orEmpty()
+            for (c in k.filter { !it.done }.sortedWith(order) + k.filter { it.done }.sortedWith(doneOrder)) add(c, depth + 1)
+        }
+        for (r in top.filter { !it.done }.sortedWith(order)) add(r, 0)
+        val completed = top.filter { it.done }.sortedWith(doneOrder).map { item(it, 0, kids) }
+        return ListView(open, completed)
+    }
+
+    /**
+     * Every open task by due date (choice 34): top-level tasks, and subtasks that have a due date of their own;
+     * subtasks without one show only in their task's count.
+     */
+    fun byDate(rows: List<TaskRow>, today: LocalDate, filter: DateFilter = DateFilter()): List<DateSection> {
+        val kids = rows.groupBy { it.listId }.values.flatMap { children(it).entries }.associate { it.key to it.value }
+        val tops = rows.groupBy { it.listId }.values.flatMap { topLevel(it) }.map { it.id }.toSet()
+        val t = today.toEpochDay()
+        val shown = rows.filter { !it.done && (it.id in tops || it.dueDay != null) }
+            .filter { !filter.highOnly || band(it.priority) == Band.HIGH }
+            .filter { r -> filter.tags.all { tag -> tagsOf(r).any { it.equals(tag, ignoreCase = true) } } }
+        fun group(r: TaskRow): DateGroup {
+            val d = r.dueDay ?: return DateGroup.NO_DATE
+            return when {
+                d < t -> DateGroup.OVERDUE
+                d == t -> DateGroup.TODAY
+                d == t + 1 -> DateGroup.TOMORROW
+                else -> DateGroup.LATER
+            }
+        }
+        return shown.groupBy(::group).toSortedMap().map { (g, list) -> DateSection(g, list.sortedWith(order).map { item(it, 0, kids) }) }
+    }
+
+    fun tagsOf(r: TaskRow): List<String> = r.tags.split('\n').filter { it.isNotBlank() }
+
+    /** The tags most used on open tasks, for By date's chips (up to [n]). */
+    fun topTags(rows: List<TaskRow>, n: Int = 3): List<String> =
+        rows.filter { !it.done }.flatMap(::tagsOf)
+            .groupBy { it.lowercase() }.entries
+            .sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
+            .take(n).map { it.value.first() }
+
+    /** The lists in the order of the chips: the server's order, then name; lists kept on this phone last. */
+    fun sortLists(lists: List<TaskListEntity>): List<TaskListEntity> =
+        lists.sortedWith(compareBy<TaskListEntity>({ it.keptFrom != null }, { it.serverOrder ?: Int.MAX_VALUE }, { it.name.lowercase() }, { it.id }))
+}
+
+/** Words for due dates, from the app's strings. */
+data class DueWords(val today: String = "Today", val tomorrow: String = "Tomorrow", val yesterday: String = "Yesterday")
+
+/** Due dates as the rows show them: "Today 18:00", "Tomorrow", "Fri", "12 Dec", "3 Jan 2027". */
+object DueText {
+    fun label(dueDay: Long, dueMinute: Int?, today: LocalDate, use24h: Boolean, words: DueWords = DueWords(), locale: Locale = Locale.getDefault()): String {
+        val d = LocalDate.ofEpochDay(dueDay)
+        val diff = dueDay - today.toEpochDay()
+        val day = when {
+            diff == 0L -> words.today
+            diff == 1L -> words.tomorrow
+            diff == -1L -> words.yesterday
+            diff in 2..6 -> d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+            d.year == today.year -> d.format(DateTimeFormatter.ofPattern("d MMM", locale))
+            else -> d.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+        }
+        return if (dueMinute == null) day else "$day ${time(dueMinute, use24h, locale)}"
+    }
+
+    fun time(minute: Int, use24h: Boolean, locale: Locale = Locale.getDefault()): String =
+        LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofPattern(if (use24h) "H:mm" else "h:mm a", locale))
+
+    /** Late: past its due time, or its due day has passed (an all-day task is late from the next day). */
+    fun late(r: TaskRow, today: LocalDate, now: Long): Boolean {
+        if (r.done) return false
+        val at = r.dueAt
+        if (at != null) return at < now
+        val d = r.dueDay ?: return false
+        return d < today.toEpochDay()
+    }
+
+    /** "Today · Mon 14 Dec" for By date's heading. */
+    fun todayHeading(today: LocalDate, words: DueWords = DueWords(), locale: Locale = Locale.getDefault()): String =
+        "${words.today} · ${today.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))}"
+}

@@ -24,6 +24,9 @@ enum class SyncInterval(val minutes: Long?) { MIN_15(15), HOUR(60), OFF(null) }
  */
 enum class MarkdownSymbols { CURRENT_LINE, ALWAYS }
 
+/** The Tasks home's view: one list at a time, or every list by due date. */
+enum class TaskView { LISTS, BY_DATE }
+
 /** Small app settings kept in DataStore. */
 @Singleton
 class AppSettings @Inject constructor(private val store: DataStore<Preferences>) {
@@ -85,6 +88,44 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
 
     suspend fun setShrinkPictures(value: Boolean) {
         store.edit { it[shrinkKey] = value }
+    }
+
+    private val taskViewKey = stringPreferencesKey("task_view")
+    private val tasksTabKey = booleanPreferencesKey("tasks_tab")
+
+    /**
+     * The Tasks home's view: switched in its header and remembered; Settings' "Default task view" is the same
+     * setting (choice 33).
+     */
+    val taskView: Flow<TaskView> = store.data.map { p -> p.enumOf(taskViewKey, TaskView.LISTS) }
+
+    /** The app opens on the tab it was left on: Tasks when true (choice 35). */
+    val tasksTab: Flow<Boolean> = store.data.map { p -> p[tasksTabKey] ?: false }
+
+    suspend fun setTasksTab(value: Boolean) {
+        store.edit { it[tasksTabKey] = value }
+    }
+
+    suspend fun setTaskView(value: TaskView) {
+        store.edit { it[taskViewKey] = value.name }
+    }
+
+    private val shownListKey = androidx.datastore.preferences.core.longPreferencesKey("task_list_shown")
+
+    /** The list the Lists view showed last; null until one is chosen. */
+    val shownTaskList: Flow<Long?> = store.data.map { it[shownListKey] }
+
+    suspend fun setShownTaskList(id: Long) {
+        store.edit { it[shownListKey] = id }
+    }
+
+    private val defaultListKey = androidx.datastore.preferences.core.longPreferencesKey("task_list_default")
+
+    /** Settings → Default list (choice 23): where quick add from By date puts tasks; null: the first list. */
+    val defaultTaskList: Flow<Long?> = store.data.map { it[defaultListKey] }
+
+    suspend fun setDefaultTaskList(id: Long) {
+        store.edit { it[defaultListKey] = id }
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key<String>, default: E): E =

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bottom bar -->
+    <string name="tab_notes">Notes</string>
+    <string name="tab_tasks">Tasks</string>
+    <plurals name="tasks_due_badge">
+        <item quantity="one">%d task due today or late</item>
+        <item quantity="other">%d tasks due today or late</item>
+    </plurals>
+
+    <!-- Tasks home -->
+    <string name="task_view">Task view</string>
+    <string name="search">Search</string>
+    <string name="task_view_lists">Lists</string>
+    <string name="task_view_by_date">By date</string>
+    <string name="all_lists">All lists</string>
+    <string name="tasks_title">Tasks</string>
+    <string name="task_options">Task options</string>
+    <string name="show_completed">Show completed</string>
+    <string name="hide_completed">Hide completed</string>
+    <string name="mark_done">Mark done</string>
+    <string name="mark_not_done">Mark not done</string>
+    <string name="has_reminder">Has reminder</string>
+    <string name="repeats">Repeats</string>
+    <string name="show_hide_subtasks">Show or hide subtasks</string>
+    <string name="subtasks_count">%1$d/%2$d</string>
+    <string name="subtasks_count_long">· %1$d/%2$d subtasks</string>
+    <string name="completed_count">Completed · %d</string>
+    <string name="add_task_to">Add a task to %s</string>
+    <string name="add_task">Add a task</string>
+    <string name="new_task">New task</string>
+    <string name="list_read_only">Read-only</string>
+    <string name="list_read_only_add">This list is read-only</string>
+    <string name="list_on_this_phone">On this phone</string>
+    <string name="kept_from">Kept from %s</string>
+    <string name="conflict_mark">Changed on both sides</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="group_overdue">Overdue · %d</string>
+    <string name="group_tomorrow">Tomorrow</string>
+    <string name="group_later">Later</string>
+    <string name="group_no_date">No date</string>
+    <string name="filter_high_priority">High priority</string>
+
+    <!-- Empty states -->
+    <string name="all_done_in">All done in %s</string>
+    <string name="all_done">All done</string>
+    <string name="all_done_text">Add a task with the bar below.</string>
+    <string name="all_done_by_date_text">Nothing open in any list. Tap + to add a task.</string>
+    <string name="show_n_completed">Show %d completed</string>
+    <string name="no_lists_title">No task lists yet</string>
+    <string name="no_lists_text">The task lists in your Nextcloud\'s calendars appear here after the next sync.</string>
+    <string name="tasks_off_title">Tasks are off</string>
+    <string name="tasks_off_text_server">Tasks are kept in your Nextcloud\'s calendars, so they also show in Nextcloud Tasks. Reminders ring on this phone, also offline.</string>
+    <string name="tasks_off_text_local">Tasks stay on this phone, like your notes. Reminders ring on this phone.</string>
+    <string name="turn_on_tasks">Turn on tasks</string>
+    <string name="nothing_matches">No open task matches these filters.</string>
+
+    <!-- Quick add -->
+    <string name="quick_add_hint">New task</string>
+    <string name="quick_add_help">Dates and #tags you type are recognised. Enter adds the task and keeps the field open for the next one.</string>
+    <string name="quick_add_date">Date</string>
+    <string name="quick_add_priority">Priority</string>
+    <string name="quick_add_subtask_of">Subtask of…</string>
+    <string name="quick_add_subtask_of_name">Under: %s</string>
+    <string name="quick_add_no_parent">Not a subtask</string>
+    <string name="quick_add_more">More options</string>
+    <string name="quick_add_add">Add task</string>
+    <string name="quick_add_date_tap">Tap to keep these words in the title</string>
+    <string name="quick_add_no_date">No date</string>
+    <string name="priority_none">None</string>
+    <string name="priority_high">High</string>
+    <string name="priority_medium">Medium</string>
+    <string name="priority_low">Low</string>
+    <string name="pick_time">Add a time</string>
+    <string name="all_day">All day</string>
+
+    <!-- Settings -->
+    <string name="settings_tasks">Tasks and reminders</string>
+    <string name="settings_tasks_switch">Tasks</string>
+    <string name="settings_tasks_off_value">Off · Turn on</string>
+    <string name="settings_tasks_on_help_server">Task lists from your Nextcloud\'s calendars</string>
+    <string name="settings_tasks_on_help_local">Task lists on this phone</string>
+    <string name="settings_default_task_view">Default task view</string>
+    <string name="settings_default_list">Default list</string>
+    <string name="settings_tasks_off_title">Turn off tasks?</string>
+    <string name="settings_tasks_off_text">The task lists leave this phone. They stay in your Nextcloud.</string>
+    <string name="settings_tasks_off_text_local">Tasks are hidden. They stay on this phone and come back when you turn tasks on again.</string>
+    <plurals name="settings_tasks_off_unsent">
+        <item quantity="one">%d change to a task has not been sent yet and will be lost.</item>
+        <item quantity="other">%d changes to tasks have not been sent yet and will be lost.</item>
+    </plurals>
+    <string name="turn_off">Turn off</string>
+</resources>

@@ -73,10 +73,15 @@ class TasksRepository @Inject constructor(
         if (server) syncRequests.changed()
     }
 
-    /** Settings → Tasks → Turn off: the lists and tasks leave this phone (they stay on the server). */
+    /**
+     * Settings → Tasks → Turn off. With a server the lists and tasks leave this phone (they stay on the server;
+     * Settings warns first about changes not sent). Without a server they exist nowhere else, so they are only
+     * hidden until tasks are turned on again.
+     */
     suspend fun turnOff(accountId: Long) = db.withTransaction {
         val a = db.accounts().get(accountId) ?: return@withTransaction
         db.accounts().update(a.copy(tasksOn = false))
+        if (a.type == AccountType.LOCAL) return@withTransaction
         lists.deleteAll(accountId)
         db.issues().deleteStale()
         db.issues().clearAccountWide(accountId, listOf(SyncIssueKind.LIST_REMOVED.name, SyncIssueKind.TASKS_UNAVAILABLE.name))

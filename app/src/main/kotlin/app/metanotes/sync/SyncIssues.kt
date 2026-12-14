@@ -11,7 +11,7 @@ import app.metanotes.data.db.SyncIssueKind
  * The same issue seen again only counts up its retries. The messages are short English details for the log
  * and the page; the page words each kind itself.
  */
-internal class SyncIssues(private val db: NotesDatabase, private val clock: Clock) {
+class SyncIssues internal constructor(private val db: NotesDatabase, private val clock: Clock) {
     suspend fun report(accountId: Long, noteId: Long?, kind: SyncIssueKind, message: String) = db.withTransaction {
         // Logged out meanwhile, or the note is gone: nothing to report (and the row would point nowhere).
         if (db.accounts().get(accountId) == null) return@withTransaction
@@ -21,6 +21,22 @@ internal class SyncIssues(private val db: NotesDatabase, private val clock: Cloc
         if (old == null) dao.insert(SyncIssueEntity(accountId = accountId, noteId = noteId, kind = kind, message = message, firstSeen = clock.now()))
         else dao.update(old.copy(message = message, retryCount = old.retryCount + 1))
     }
+
+    /** Like [report], for a task (and for task-list issues without a task: [taskId] null). */
+    suspend fun reportTask(accountId: Long, taskId: Long?, kind: SyncIssueKind, message: String) = db.withTransaction {
+        if (db.accounts().get(accountId) == null) return@withTransaction
+        if (taskId != null && db.tasks().get(taskId) == null) return@withTransaction
+        val dao = db.issues()
+        val old = dao.find(accountId, null, kind, taskId)
+        if (old == null) dao.insert(SyncIssueEntity(accountId = accountId, taskId = taskId, kind = kind, message = message, firstSeen = clock.now()))
+        else dao.update(old.copy(message = message, retryCount = old.retryCount + 1))
+    }
+
+    /** The task went through: "try again later" problems are over. */
+    suspend fun taskSent(taskId: Long) = db.issues().clearForTask(taskId, RETRIED)
+
+    /** The task lists could be read again. */
+    suspend fun tasksAvailable(accountId: Long) = db.issues().clearAccountWide(accountId, listOf(SyncIssueKind.TASKS_UNAVAILABLE.name))
 
     /** The note went through: problems that were only "try again later" are over. */
     suspend fun noteSent(noteId: Long) = db.issues().clearForNote(noteId, RETRIED)

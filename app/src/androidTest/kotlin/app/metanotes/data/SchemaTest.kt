@@ -52,4 +52,28 @@ class SchemaTest {
             }
         }
     }
+
+    /** 3 → 4 adds the task tables and columns; notes stay, tasks are off. */
+    @Test
+    fun version3To4AddsTasks() {
+        helper.createDatabase("schema-test-4.db", 3).use { db ->
+            db.execSQL("INSERT INTO accounts (id, type, displayName) VALUES (1, 'LOCAL', 'This phone')")
+            db.execSQL("INSERT INTO notes (id, accountId, title, content, folder, favourite, modified, state, readOnly, serverError, editCounter) VALUES (1, 1, 'T', 'Text', '', 0, 5, 'SYNCED', 0, 0, 0)")
+            db.execSQL("INSERT INTO sync_issues (accountId, noteId, kind, message, firstSeen) VALUES (1, 1, 'REFUSED', 'm', 1)")
+        }
+        helper.runMigrationsAndValidate("schema-test-4.db", 4, true).use { db ->
+            db.execSQL("INSERT INTO task_lists (id, accountId, name, writable) VALUES (1, 1, 'Inbox', 1)")
+            db.execSQL(
+                """INSERT INTO tasks (accountId, listId, uid, ics, state, summary, description, done, priority, tags, hideSubtasks, repeats, hasAlarms, modified, editCounter, alarmsHandledUntil)
+                   VALUES (1, 1, 'u', 'BEGIN:VCALENDAR', 'SYNCED', 'Task', '', 0, 0, '', 0, 0, 0, 1, 0, 0)""",
+            )
+            db.query("SELECT a.tasksOn, n.content, i.taskId, t.summary FROM accounts a JOIN notes n JOIN sync_issues i JOIN tasks t").use { c ->
+                org.junit.Assert.assertTrue(c.moveToFirst())
+                org.junit.Assert.assertEquals(0, c.getInt(0))
+                org.junit.Assert.assertEquals("Text", c.getString(1))
+                org.junit.Assert.assertTrue(c.isNull(2))
+                org.junit.Assert.assertEquals("Task", c.getString(3))
+            }
+        }
+    }
 }

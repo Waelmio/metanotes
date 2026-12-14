@@ -179,7 +179,7 @@ private fun IssueCard(
 ) {
     val c = MaterialTheme.colorScheme
     val untitled = stringResource(R.string.untitled)
-    val title = (issue.ownerTitle ?: issue.noteTitle)?.ifEmpty { untitled } ?: untitled
+    val title = (issue.ownerTitle ?: issue.noteTitle ?: issue.taskTitle)?.ifEmpty { untitled } ?: untitled
     val isCopy = issue.noteState == NoteState.CONFLICT_COPY
     val noteThere = issue.noteId != null && issue.noteState != null && issue.noteState != NoteState.DELETED
     val error = issue.kind == SyncIssueKind.LOGIN_REVOKED || issue.kind == SyncIssueKind.CERTIFICATE
@@ -195,6 +195,8 @@ private fun IssueCard(
         SyncIssueKind.RECREATED -> stringResource(R.string.issue_recreated_title, title) to stringResource(R.string.issue_recreated_text)
         SyncIssueKind.NOT_DELETED -> stringResource(R.string.issue_not_deleted_title, title) to stringResource(R.string.issue_not_deleted_text)
         SyncIssueKind.CERTIFICATE -> stringResource(R.string.issue_certificate_title) to stringResource(R.string.issue_certificate_text)
+        SyncIssueKind.LIST_REMOVED -> stringResource(R.string.issue_list_removed_title) to issue.message
+        SyncIssueKind.TASKS_UNAVAILABLE -> stringResource(R.string.issue_tasks_unavailable_title) to issue.message
     }
     Column(
         Modifier

@@ -83,7 +83,8 @@ class NotesRepository @Inject constructor(
             notes.purgeDeleted(accountId)
             notes.markAllNew(accountId)
             db.attachments().sendAllAgain(accountId)
-            accounts.update(server.copy(id = accountId, listEtag = null, lastModified = null, chunkCursor = null, lastFullSync = null))
+            // Tasks stay as they were: lists made on this phone stay on this phone (choice 30).
+            accounts.update(server.copy(id = accountId, listEtag = null, lastModified = null, chunkCursor = null, lastFullSync = null, tasksOn = a.tasksOn))
             beforeCommit(accountId)
             true
         }
@@ -97,8 +98,9 @@ class NotesRepository @Inject constructor(
         val a = accounts.get(accountId) ?: return@withTransaction
         notes.purgeDeleted(accountId)
         notes.markAllLocal(accountId)
+        keepTasksOnPhone(db, accountId)
         db.issues().deleteAll(accountId)
-        accounts.update(AccountEntity(id = a.id, type = AccountType.LOCAL, displayName = "This phone"))
+        accounts.update(AccountEntity(id = a.id, type = AccountType.LOCAL, displayName = "This phone", tasksOn = a.tasksOn))
     }
 
     fun summaries(accountId: Long): Flow<List<NoteSummary>> =

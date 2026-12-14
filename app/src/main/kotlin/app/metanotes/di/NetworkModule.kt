@@ -82,4 +82,13 @@ abstract class BackendModule {
 
     @Binds
     abstract fun deleteHolds(impl: UndoDelete): DeleteHolds
+
+    @Binds
+    abstract fun tasksBackendProvider(impl: AccountBackends): app.metanotes.sync.TasksBackendProvider
+
+    @Binds
+    abstract fun tasksSyncStep(impl: app.metanotes.sync.TasksSync): app.metanotes.sync.TasksSyncStep
+
+    @Binds
+    abstract fun taskDeleteHolds(impl: app.metanotes.data.TaskUndo): app.metanotes.data.TaskDeleteHolds
 }

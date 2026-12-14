@@ -2,6 +2,8 @@ package app.metanotes.sync
 
 import app.metanotes.backend.NextcloudNotesApi
 import app.metanotes.backend.NotesBackend
+import app.metanotes.backend.tasks.CalDavTasks
+import app.metanotes.backend.tasks.TasksBackend
 import app.metanotes.data.CredentialStore
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
@@ -18,7 +20,7 @@ fun interface BackendProvider {
 class AccountBackends @Inject constructor(
     private val client: OkHttpClient,
     private val credentials: CredentialStore,
-) : BackendProvider {
+) : BackendProvider, TasksBackendProvider {
     override suspend fun backendFor(account: AccountEntity): NotesBackend? = when (account.type) {
         AccountType.LOCAL -> null
         AccountType.NEXTCLOUD -> {
@@ -26,6 +28,17 @@ class AccountBackends @Inject constructor(
             val url = account.serverUrl
             val user = account.userName
             if (password == null || url == null || user == null) null else NextcloudNotesApi(client, url, user, password)
+        }
+    }
+
+    /** The account's CalDAV task lists, with the same login and the same trusted certificates as its notes. */
+    override suspend fun tasksFor(account: AccountEntity): TasksBackend? = when (account.type) {
+        AccountType.LOCAL -> null
+        AccountType.NEXTCLOUD -> {
+            val password = credentials.password(account.id)
+            val url = account.serverUrl
+            val user = account.userName
+            if (password == null || url == null || user == null) null else CalDavTasks(client, url, user, password)
         }
     }
 }

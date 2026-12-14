@@ -48,6 +48,9 @@ data class IssueRow(
     /** For a conflict copy: the note it belongs to, and that note's title. */
     val conflictOf: Long?,
     val ownerTitle: String?,
+    /** For a task issue: the task, and its title. */
+    val taskId: Long? = null,
+    val taskTitle: String? = null,
 )
 
 /** A note as the lists show it: everything but the full text, plus the start of the text for the preview. */
@@ -213,8 +216,8 @@ interface SyncIssueDao {
     @Query("SELECT * FROM sync_issues WHERE accountId = :accountId ORDER BY firstSeen, id")
     suspend fun all(accountId: Long): List<SyncIssueEntity>
 
-    @Query("SELECT * FROM sync_issues WHERE accountId = :accountId AND noteId IS :noteId AND kind = :kind LIMIT 1")
-    suspend fun find(accountId: Long, noteId: Long?, kind: SyncIssueKind): SyncIssueEntity?
+    @Query("SELECT * FROM sync_issues WHERE accountId = :accountId AND noteId IS :noteId AND taskId IS :taskId AND kind = :kind LIMIT 1")
+    suspend fun find(accountId: Long, noteId: Long?, kind: SyncIssueKind, taskId: Long? = null): SyncIssueEntity?
 
     @Insert
     suspend fun insert(issue: SyncIssueEntity): Long
@@ -224,8 +227,9 @@ interface SyncIssueDao {
 
     @Query(
         """SELECT i.id, i.noteId, i.kind, i.message, i.firstSeen, i.retryCount, n.title AS noteTitle, n.state AS noteState,
-                  n.conflictOf, o.title AS ownerTitle
+                  n.conflictOf, o.title AS ownerTitle, i.taskId, t.summary AS taskTitle
            FROM sync_issues i LEFT JOIN notes n ON n.id = i.noteId LEFT JOIN notes o ON o.id = n.conflictOf
+           LEFT JOIN tasks t ON t.id = i.taskId
            WHERE i.accountId = :accountId ORDER BY i.firstSeen, i.id""",
     )
     fun observeRows(accountId: Long): Flow<List<IssueRow>>
@@ -243,13 +247,18 @@ interface SyncIssueDao {
     @Query("DELETE FROM sync_issues WHERE noteId = :noteId AND kind IN (:kinds)")
     suspend fun clearForNote(noteId: Long, kinds: List<String>)
 
-    @Query("DELETE FROM sync_issues WHERE accountId = :accountId AND noteId IS NULL AND kind IN (:kinds)")
+    @Query("DELETE FROM sync_issues WHERE taskId = :taskId AND kind IN (:kinds)")
+    suspend fun clearForTask(taskId: Long, kinds: List<String>)
+
+    @Query("DELETE FROM sync_issues WHERE accountId = :accountId AND noteId IS NULL AND taskId IS NULL AND kind IN (:kinds)")
     suspend fun clearAccountWide(accountId: Long, kinds: List<String>)
 
     /** Issues about notes that no longer exist (or, for two versions, a copy that is no longer a conflict copy). */
     @Query(
         """DELETE FROM sync_issues WHERE noteId IS NOT NULL AND (noteId NOT IN (SELECT id FROM notes)
-           OR (kind = 'TWO_VERSIONS' AND noteId NOT IN (SELECT id FROM notes WHERE state = 'CONFLICT_COPY')))""",
+           OR (kind = 'TWO_VERSIONS' AND noteId NOT IN (SELECT id FROM notes WHERE state = 'CONFLICT_COPY')))
+           OR (taskId IS NOT NULL AND (taskId NOT IN (SELECT id FROM tasks)
+           OR (kind IN ('TWO_VERSIONS', 'REFUSED') AND taskId IN (SELECT id FROM tasks WHERE conflictIcs IS NULL AND state = 'SYNCED'))))""",
     )
     suspend fun deleteStale()
 }
@@ -319,4 +328,156 @@ interface AttachmentDao {
     /** How many notes of the account (not deleted) contain [link] in their text. */
     @Query("SELECT COUNT(*) FROM notes WHERE accountId = :accountId AND state != 'DELETED' AND instr(content, :link) > 0")
     suspend fun notesMentioning(accountId: Long, link: String): Int
+}
+
+/** A task as the lists show it: the copied fields, without the text. */
+data class TaskRow(
+    val id: Long,
+    val listId: Long,
+    val uid: String,
+    val summary: String,
+    val done: Boolean,
+    val completedAt: Long?,
+    val priority: Int,
+    val dueDay: Long?,
+    val dueMinute: Int?,
+    val dueAt: Long?,
+    val tags: String,
+    val parentUid: String?,
+    val sortOrder: Long?,
+    val hideSubtasks: Boolean,
+    val repeats: Boolean,
+    val hasAlarms: Boolean,
+    val state: TaskState,
+    /** Both sides changed it: waiting for "Use mine" or "Keep this". */
+    val inConflict: Boolean,
+    val modified: Long,
+    /** The text has a description (the list shows a small mark). */
+    val hasNotes: Boolean,
+)
+
+/** A task's link to the server, for comparing with what the server lists. */
+data class TaskRef(val id: Long, val href: String, val etag: String?, val state: TaskState, val inConflict: Boolean)
+
+/** A task change waiting to be sent, for the Sync status page. */
+data class WaitingTask(val id: Long, val summary: String, val state: TaskState)
+
+/** A task search result. */
+data class TaskSearchRow(
+    val id: Long,
+    val listId: Long,
+    val summary: String,
+    val description: String,
+    val tags: String,
+    val done: Boolean,
+    val dueDay: Long?,
+    val dueMinute: Int?,
+)
+
+@Dao
+interface TaskListDao {
+    @Query("SELECT * FROM task_lists WHERE accountId = :accountId ORDER BY id")
+    fun observe(accountId: Long): Flow<List<TaskListEntity>>
+
+    @Query("SELECT * FROM task_lists WHERE accountId = :accountId ORDER BY id")
+    suspend fun all(accountId: Long): List<TaskListEntity>
+
+    @Query("SELECT * FROM task_lists WHERE id = :id")
+    suspend fun get(id: Long): TaskListEntity?
+
+    @Insert
+    suspend fun insert(list: TaskListEntity): Long
+
+    @Update
+    suspend fun update(list: TaskListEntity)
+
+    /** Removes the list and its tasks. */
+    @Query("DELETE FROM task_lists WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM task_lists WHERE accountId = :accountId")
+    suspend fun deleteAll(accountId: Long)
+}
+
+private const val ROW = """id, listId, uid, summary, done, completedAt, priority, dueDay, dueMinute, dueAt, tags, parentUid, sortOrder,
+    hideSubtasks, repeats, hasAlarms, state, (conflictIcs IS NOT NULL) AS inConflict, modified, (description != '') AS hasNotes"""
+
+@Dao
+interface TaskDao {
+    /** Every task shown (deleted ones left out), for both views of the Tasks home. */
+    @Query("SELECT $ROW FROM tasks WHERE accountId = :accountId AND state != 'DELETED'")
+    fun observeRows(accountId: Long): Flow<List<TaskRow>>
+
+    /** Open tasks due today or earlier: the Tasks tab's badge. */
+    @Query(
+        """SELECT COUNT(*) FROM tasks WHERE accountId = :accountId AND state != 'DELETED' AND done = 0
+           AND dueDay IS NOT NULL AND dueDay <= :today""",
+    )
+    fun observeDueCount(accountId: Long, today: Long): Flow<Int>
+
+    @Query("SELECT * FROM tasks WHERE id = :id")
+    fun observe(id: Long): Flow<TaskEntity?>
+
+    @Query("SELECT * FROM tasks WHERE id = :id")
+    suspend fun get(id: Long): TaskEntity?
+
+    @Insert
+    suspend fun insert(task: TaskEntity): Long
+
+    @Update
+    suspend fun update(task: TaskEntity)
+
+    @Query("DELETE FROM tasks WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM tasks WHERE accountId = :accountId AND href = :href LIMIT 1")
+    suspend fun byHref(accountId: Long, href: String): TaskEntity?
+
+    @Query("SELECT * FROM tasks WHERE listId = :listId AND uid = :uid ORDER BY id LIMIT 1")
+    suspend fun byUid(listId: Long, uid: String): TaskEntity?
+
+    @Query("SELECT * FROM tasks WHERE listId = :listId")
+    suspend fun inList(listId: Long): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE accountId = :accountId")
+    suspend fun all(accountId: Long): List<TaskEntity>
+
+    /** The subtasks of a task (deleted ones left out). */
+    @Query("SELECT * FROM tasks WHERE listId = :listId AND parentUid = :uid AND state != 'DELETED' ORDER BY id")
+    suspend fun subtasks(listId: Long, uid: String): List<TaskEntity>
+
+    @Query("SELECT id, href, etag, state, (conflictIcs IS NOT NULL) AS inConflict FROM tasks WHERE listId = :listId AND href IS NOT NULL")
+    suspend fun refs(listId: Long): List<TaskRef>
+
+    /** New and changed tasks waiting to be sent, oldest first. */
+    @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state IN ('NEW', 'DIRTY') ORDER BY id")
+    suspend fun toSend(accountId: Long): List<Long>
+
+    /** Tasks deleted here that the server still has. */
+    @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state = 'DELETED' AND href IS NOT NULL ORDER BY id")
+    suspend fun toDelete(accountId: Long): List<Long>
+
+    /** Tasks deleted here that never reached the server. */
+    @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state = 'DELETED' AND href IS NULL")
+    suspend fun deletedUnsent(accountId: Long): List<Long>
+
+    @Query(
+        """SELECT t.id, t.summary, t.state FROM tasks t JOIN task_lists l ON l.id = t.listId
+           WHERE t.accountId = :accountId AND l.href IS NOT NULL AND (t.state IN ('NEW', 'DIRTY') OR (t.state = 'DELETED' AND t.href IS NOT NULL))
+           ORDER BY t.modified DESC, t.id DESC""",
+    )
+    fun observeWaiting(accountId: Long): Flow<List<WaitingTask>>
+
+    /** Tasks whose title, notes or tags match [query] (a search-index query, as for notes). Open first, then by due day. */
+    @Query(
+        """SELECT t.id, t.listId, t.summary, t.description, t.tags, t.done, t.dueDay, t.dueMinute FROM tasks t
+           JOIN tasks_fts ON tasks_fts.rowid = t.id
+           WHERE tasks_fts MATCH :query AND t.accountId = :accountId AND t.state != 'DELETED'
+           ORDER BY t.done, t.dueDay IS NULL, t.dueDay, t.id DESC LIMIT :limit""",
+    )
+    fun search(accountId: Long, query: String, limit: Int): Flow<List<TaskSearchRow>>
+
+    /** Open tasks with reminders the phone rings, for setting the next alarm. */
+    @Query("SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)")
+    suspend fun withAlarms(): List<TaskEntity>
 }

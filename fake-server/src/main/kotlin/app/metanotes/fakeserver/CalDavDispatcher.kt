@@ -251,7 +251,9 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
     private fun parse(xml: String): Element? = runCatching {
         val f = DocumentBuilderFactory.newInstance()
         f.isNamespaceAware = true
-        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        // Not offered by Android's parser (the fake server also runs inside the phone tests), which reads no
+        // outside entities anyway.
+        runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         f.newDocumentBuilder().parse(xml.byteInputStream()).documentElement
     }.getOrNull()
 

@@ -108,6 +108,8 @@
     <!-- Sync status: certificate -->
     <string name="issue_certificate_title">The server\'s certificate isn\'t trusted</string>
     <string name="issue_certificate_text">It is not the certificate you approved, or Android doesn\'t know it. Nothing is sent until you check it.</string>
+    <string name="issue_list_removed_title">A task list was removed on the server</string>
+    <string name="issue_tasks_unavailable_title">Tasks could not be synced</string>
     <string name="issue_check_certificate">Check certificate</string>
     <string name="cert_check_failed">Could not check the certificate: %1$s.</string>
 </resources>

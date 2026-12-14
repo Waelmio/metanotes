@@ -63,4 +63,8 @@ object AppModule {
 
     @Provides
     fun clock(): Clock = Clock { System.currentTimeMillis() }
+
+    /** The phone's time zone as it is at each call (it can change while the app runs). */
+    @Provides
+    fun timeZone(): app.metanotes.data.TimeZoneSource = app.metanotes.data.TimeZoneSource { java.time.ZoneId.systemDefault() }
 }

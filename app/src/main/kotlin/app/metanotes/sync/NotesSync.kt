@@ -87,6 +87,7 @@ class NotesSync @Inject constructor(
     private val holds: DeleteHolds = DeleteHolds { false },
     pictureFiles: PictureFiles = PictureFiles(File(System.getProperty("java.io.tmpdir"), "metanotes-no-pictures")),
     uploadProgress: UploadProgress = UploadProgress(),
+    private val tasks: TasksSyncStep = TasksSyncStep.None,
 ) {
     private val lock = Mutex()
     private val _status = MutableStateFlow(SyncStatus())
@@ -181,7 +182,13 @@ class NotesSync @Inject constructor(
             run.sendDeletions()
             run.sendChanges()
             run.sendPictures(checkServer(account, backend))
-            run.readList(account, chunkSize).also { if (it != null) run.cleanUpPictures(account) }
+            run.readList(account, chunkSize).also {
+                if (it != null) {
+                    run.cleanUpPictures(account)
+                    // Tasks after notes, in the same run (Phase 3, choice 6).
+                    db.accounts().get(account.id)?.let { fresh -> run.add(tasks.run(fresh, issues)) }
+                }
+            }
         } catch (e: BackendException.Unauthorized) {
             issues.report(account.id, null, SyncIssueKind.LOGIN_REVOKED, "The server refused the login (401)")
             throw e
@@ -236,6 +243,12 @@ class NotesSync @Inject constructor(
         var notSent = 0
         /** Something turned up that needs another round (a note deleted on the server to be sent again). */
         var sendAgain = false
+
+        fun add(t: TaskCounts) {
+            changed += t.changed
+            notSent += t.notSent
+            if (t.sendAgain) sendAgain = true
+        }
 
         // ---- 1. deletions ----
 

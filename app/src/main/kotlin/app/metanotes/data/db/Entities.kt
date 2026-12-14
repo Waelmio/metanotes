@@ -39,6 +39,8 @@ data class AccountEntity(
     /** Chunk cursor while a sync is half done. */
     val chunkCursor: String? = null,
     val lastFullSync: Long? = null,
+    /** Tasks switched on in Settings (off until then: setup asks only about notes). */
+    @ColumnInfo(defaultValue = "0") val tasksOn: Boolean = false,
 )
 
 @Entity(
@@ -109,14 +111,21 @@ data class FolderEntity(
  * - RECREATED: a note changed on the phone was deleted on the server, so it was sent again as a new note.
  * - NOT_DELETED: a note deleted on the phone had changed on the server, so it was kept, with the server's text.
  * - CERTIFICATE: the server's certificate is not trusted (it changed since you approved it, for example); account-wide.
+ *
+ * Tasks use the same kinds, with [SyncIssueEntity.taskId] (TWO_VERSIONS: the task itself holds the phone's version),
+ * plus:
+ * - LIST_REMOVED: a task list was removed on the server; its tasks with changes not sent are kept on this phone.
+ * - TASKS_UNAVAILABLE: the server's task lists could not be read (no CalDAV, for example); account-wide.
  */
-enum class SyncIssueKind { LOGIN_REVOKED, FILE_LOCKED, TWO_VERSIONS, REFUSED, RECREATED, NOT_DELETED, CERTIFICATE }
+enum class SyncIssueKind {
+    LOGIN_REVOKED, FILE_LOCKED, TWO_VERSIONS, REFUSED, RECREATED, NOT_DELETED, CERTIFICATE, LIST_REMOVED, TASKS_UNAVAILABLE,
+}
 
 /** What the Sync status page lists under "Needs attention". */
 @Entity(
     tableName = "sync_issues",
     foreignKeys = [ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("accountId"), Index("noteId")],
+    indices = [Index("accountId"), Index("noteId"), Index("taskId")],
 )
 data class SyncIssueEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -126,6 +135,8 @@ data class SyncIssueEntity(
     val message: String,
     val firstSeen: Long,
     @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
+    /** The task it is about, for task issues (then [noteId] is null). */
+    val taskId: Long? = null,
 )
 
 /**
@@ -165,4 +176,106 @@ data class AttachmentEntity(
     val created: Long,
     /** Since when no note links to the picture (checked once a day); null while one does. */
     val unlinkedSince: Long? = null,
+)
+
+/**
+ * Sync state of a task. SYNCED: the server has this version (or the list is on this phone only). DIRTY: changed
+ * here, not sent. NEW: never sent. DELETED: deleted here, deletion not sent.
+ */
+enum class TaskState { SYNCED, DIRTY, NEW, DELETED }
+
+/**
+ * A task list: a calendar on the server that takes tasks, or a list on this phone only ([href] null: the
+ * "Inbox" of an account without a server, or a list removed on the server whose unsent tasks were kept).
+ */
+@Entity(
+    tableName = "task_lists",
+    foreignKeys = [ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("accountId")],
+)
+data class TaskListEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    /** The calendar's path on the server, ending with `/`; null for a list on this phone only. */
+    val href: String? = null,
+    val name: String,
+    /** `#RRGGBB`, or null. */
+    val color: String? = null,
+    /** The order chosen in Nextcloud, smaller first; null if none. */
+    val serverOrder: Int? = null,
+    val writable: Boolean = true,
+    /** "What changed since" bookmark from the last sync of this list. */
+    val syncToken: String? = null,
+    /** For a list removed on the server whose unsent tasks were kept here: the list's name then. */
+    val keptFrom: String? = null,
+)
+
+/**
+ * A task: its whole calendar object text ([ics], as received, never rewritten: edits change only their own
+ * lines), plus copies of the fields the lists sort and filter on (made from the text by `TaskFields`).
+ * The text is stored as it is (a calendar object never starts with a byte-order mark).
+ */
+@Entity(
+    tableName = "tasks",
+    foreignKeys = [
+        ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = TaskListEntity::class, parentColumns = ["id"], childColumns = ["listId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("accountId"), Index("listId"), Index("accountId", "href"), Index("accountId", "uid"), Index("parentUid")],
+)
+data class TaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val listId: Long,
+    /** Its path on the server; null until sent (and for lists on this phone only). */
+    val href: String? = null,
+    val etag: String? = null,
+    val uid: String,
+    val ics: String,
+    /** The server's version at the last sync, kept from the first change here until the change is sent. */
+    val baseIcs: String? = null,
+    val state: TaskState = TaskState.SYNCED,
+    /**
+     * Both sides changed the same field: [ics] holds the server's value and this the phone's whole version, until
+     * "Use mine" or "Keep this" ([conflictFields]: the fields, by `TaskMerge.Field` name, comma-separated).
+     */
+    val conflictIcs: String? = null,
+    val conflictFields: String? = null,
+    // Copies of the text's fields, for the lists (see TaskFields).
+    val summary: String,
+    val description: String = "",
+    val done: Boolean = false,
+    /** When it was ticked (milliseconds), from COMPLETED. */
+    val completedAt: Long? = null,
+    /** 0 none, 1–9 (1 highest). */
+    val priority: Int = 0,
+    /** The due day in the phone's time zone (days since 1970), and for a due time also the minute of that day and the moment. */
+    val dueDay: Long? = null,
+    val dueMinute: Int? = null,
+    val dueAt: Long? = null,
+    /** Tags, one per line. */
+    val tags: String = "",
+    val parentUid: String? = null,
+    val sortOrder: Long? = null,
+    val hideSubtasks: Boolean = false,
+    val repeats: Boolean = false,
+    /** It has reminders the phone can ring. */
+    val hasAlarms: Boolean = false,
+    /** Last change on this phone or from the server (milliseconds). */
+    val modified: Long,
+    /** Goes up on every change here, so a sync can tell whether it changed while being sent. */
+    val editCounter: Long = 0,
+    /** Reminders due at or before this moment are done with (rung, or already past when they arrived by sync). */
+    val alarmsHandledUntil: Long = 0,
+    /** "Snooze" / "Later…": ring again at this moment. */
+    val snoozedUntil: Long? = null,
+)
+
+/** Search index over tasks' titles, notes and tags. */
+@Fts4(contentEntity = TaskEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "tasks_fts")
+data class TaskFtsEntity(
+    val summary: String,
+    val description: String,
+    val tags: String,
 )

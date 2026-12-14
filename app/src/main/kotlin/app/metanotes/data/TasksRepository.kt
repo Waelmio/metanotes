@@ -1,0 +1,309 @@
+package app.metanotes.data
+
+import androidx.room.withTransaction
+import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.Repeats
+import app.metanotes.backend.ical.TaskMerge
+import app.metanotes.backend.ical.TaskTime
+import app.metanotes.backend.ical.VTodo
+import app.metanotes.data.db.AccountType
+import app.metanotes.data.db.NotesDatabase
+import app.metanotes.data.db.SyncIssueKind
+import app.metanotes.data.db.TaskEntity
+import app.metanotes.data.db.TaskListEntity
+import app.metanotes.data.db.TaskRow
+import app.metanotes.data.db.TaskSearchRow
+import app.metanotes.data.db.TaskState
+import app.metanotes.data.db.WaitingTask
+import app.metanotes.tasks.TaskFields
+import app.metanotes.tasks.with
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * Everything the screens do with tasks goes through here. Like notes: a change to a task in a server list marks
+ * it to be sent and asks for a sync a few seconds later; tasks in lists on this phone only stay SYNCED.
+ * Every change edits only its own lines of the task's text ([ICalEdit]); the rest stays as it was.
+ */
+@Singleton
+class TasksRepository @Inject constructor(
+    private val db: NotesDatabase,
+    private val clock: Clock,
+    private val syncRequests: SyncRequests = SyncRequests { },
+    private val zone: TimeZoneSource = TimeZoneSource { ZoneId.systemDefault() },
+) {
+    private val lists = db.taskLists()
+    private val tasks = db.tasks()
+
+    fun lists(accountId: Long): Flow<List<TaskListEntity>> = lists.observe(accountId)
+
+    fun rows(accountId: Long): Flow<List<TaskRow>> = tasks.observeRows(accountId)
+
+    /** Open tasks due [today] or earlier (the Tasks tab's badge). */
+    fun dueCount(accountId: Long, today: LocalDate): Flow<Int> = tasks.observeDueCount(accountId, today.toEpochDay())
+
+    fun observeTask(id: Long): Flow<TaskEntity?> = tasks.observe(id)
+
+    suspend fun task(id: Long): TaskEntity? = tasks.get(id)
+
+    suspend fun list(id: Long): TaskListEntity? = lists.get(id)
+
+    fun waiting(accountId: Long): Flow<List<WaitingTask>> = tasks.observeWaiting(accountId)
+
+    fun search(accountId: Long, query: String, limit: Int = 200): Flow<List<TaskSearchRow>> =
+        if (query.isBlank()) flowOf(emptyList()) else tasks.search(accountId, query, limit)
+
+    /**
+     * Settings → Tasks → Turn on. With Nextcloud the next sync finds the lists; without a server an "Inbox" list
+     * is made on this phone.
+     */
+    suspend fun turnOn(accountId: Long) {
+        val server = db.withTransaction {
+            val a = db.accounts().get(accountId) ?: return@withTransaction false
+            db.accounts().update(a.copy(tasksOn = true))
+            if (a.type == AccountType.LOCAL && lists.all(accountId).isEmpty()) lists.insert(TaskListEntity(accountId = accountId, name = "Inbox"))
+            a.type == AccountType.NEXTCLOUD
+        }
+        if (server) syncRequests.changed()
+    }
+
+    /** Settings → Tasks → Turn off: the lists and tasks leave this phone (they stay on the server). */
+    suspend fun turnOff(accountId: Long) = db.withTransaction {
+        val a = db.accounts().get(accountId) ?: return@withTransaction
+        db.accounts().update(a.copy(tasksOn = false))
+        lists.deleteAll(accountId)
+        db.issues().deleteStale()
+        db.issues().clearAccountWide(accountId, listOf(SyncIssueKind.LIST_REMOVED.name, SyncIssueKind.TASKS_UNAVAILABLE.name))
+    }
+
+    /** How many tasks have changes the server hasn't had (Settings warns before turning tasks off). */
+    suspend fun unsentCount(accountId: Long): Int = tasks.toSend(accountId).size + tasks.toDelete(accountId).size
+
+    /**
+     * Adds a task to [listId] and returns its id; null if the list is read-only or gone. [due] in the form to
+     * write (choice 15: new due times in UTC, all-day as a date).
+     */
+    suspend fun add(
+        listId: Long,
+        title: String,
+        due: TaskTime? = null,
+        tags: List<String> = emptyList(),
+        priority: Int = 0,
+        parentUid: String? = null,
+    ): Long? = db.withTransaction {
+        val list = lists.get(listId) ?: return@withTransaction null
+        if (!list.writable) return@withTransaction null
+        val now = clock.now()
+        var ics = ICalEdit.newTask(title.trim(), Instant.ofEpochMilli(now), UUID.randomUUID().toString())
+        if (due != null) ics = ICalEdit.due(ics, due)
+        if (tags.isNotEmpty()) ics = ICalEdit.categories(ics, tags)
+        if (priority > 0) ics = ICalEdit.priority(ics, priority)
+        if (parentUid != null) ics = ICalEdit.parent(ics, parentUid)
+        val f = TaskFields.of(ics, zone.zone())!!
+        val state = if (list.href == null) TaskState.SYNCED else TaskState.NEW
+        tasks.insert(TaskEntity(accountId = list.accountId, listId = listId, uid = f.uid, ics = ics, state = state, summary = "", modified = now).with(f))
+    }.also { if (it != null) changed(listId) }
+
+    /**
+     * Changes a task's text with [change] (an [ICalEdit] function). False if nothing changed, or the task can't
+     * be changed (gone, deleted, or in a read-only list).
+     */
+    suspend fun edit(id: Long, change: (String) -> String): Boolean {
+        val listId = db.withTransaction { editInside(id, change) } ?: return false
+        changed(listId)
+        return true
+    }
+
+    /** [edit] inside a transaction already open; returns the task's list, or null when nothing changed. */
+    private suspend fun editInside(id: Long, change: (String) -> String): Long? {
+        val t = tasks.get(id) ?: return null
+        if (t.state == TaskState.DELETED) return null
+        val list = lists.get(t.listId) ?: return null
+        if (!list.writable) return null
+        val changedText = change(t.ics)
+        if (changedText == t.ics) return null
+        val now = clock.now()
+        val text = ICalEdit.touch(changedText, Instant.ofEpochMilli(now))
+        val f = TaskFields.of(text, zone.zone()) ?: return null
+        val server = list.href != null
+        val state = when {
+            !server -> TaskState.SYNCED
+            t.state == TaskState.SYNCED -> TaskState.DIRTY
+            else -> t.state
+        }
+        val base = if (server && t.state == TaskState.SYNCED) t.ics else t.baseIcs
+        tasks.update(t.copy(ics = text, baseIcs = base, state = state, modified = now, editCounter = t.editCounter + 1).with(f))
+        return t.listId
+    }
+
+    /**
+     * Ticks or unticks a task (choice 11 and 16). Ticking a repeating task with a simple rule moves it to its
+     * next date instead; ticking a task ticks its open subtasks; unticking a subtask unticks the tasks above it.
+     */
+    suspend fun setDone(id: Long, done: Boolean) {
+        val listId = db.withTransaction {
+            val t = tasks.get(id) ?: return@withTransaction null
+            val now = Instant.ofEpochMilli(clock.now())
+            if (done) {
+                val v = VTodo.parse(t.ics, zone.zone()) ?: return@withTransaction null
+                val rule = v.rrule
+                val from = (v.due ?: v.start)?.dayHere(zone.zone())
+                val next = if (rule != null && from != null) Repeats.next(rule, from) else null
+                if (next is Repeats.Next.Moved) {
+                    editInside(id) { ics ->
+                        var s = ICalEdit.rrule(ics, next.rrule)
+                        v.due?.let { s = ICalEdit.due(s, it.plusDays(next.days)) }
+                        v.start?.let { s = ICalEdit.start(s, it.plusDays(next.days)) }
+                        s
+                    }
+                    tasks.get(id)?.let { tasks.update(it.copy(snoozedUntil = null)) }
+                } else {
+                    editInside(id) { ICalEdit.done(it, true, now) }
+                    for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }
+                }
+            } else {
+                editInside(id) { ICalEdit.done(it, false, now) }
+                var parent = t.parentUid?.let { tasks.byUid(t.listId, it) }
+                val seen = mutableSetOf(t.id)
+                while (parent != null && seen.add(parent.id)) {
+                    if (parent.done && parent.state != TaskState.DELETED) editInside(parent.id) { ICalEdit.done(it, false, now) }
+                    parent = parent.parentUid?.let { tasks.byUid(parent!!.listId, it) }
+                }
+            }
+            t.listId
+        } ?: return
+        changed(listId)
+    }
+
+    /** The task's subtasks, theirs, and so on (not deleted). */
+    private suspend fun allSubtasks(t: TaskEntity): List<TaskEntity> {
+        val out = mutableListOf<TaskEntity>()
+        val seen = mutableSetOf(t.id)
+        val queue = ArrayDeque(listOf(t))
+        while (queue.isNotEmpty()) {
+            val p = queue.removeFirst()
+            for (s in tasks.subtasks(p.listId, p.uid)) if (seen.add(s.id)) { out += s; queue += s }
+        }
+        return out
+    }
+
+    private suspend fun openSubtasks(t: TaskEntity) = allSubtasks(t).filter { !it.done }
+
+    /** How many subtasks (at any depth) a delete would take along ("Delete this task and its 3 subtasks?"). */
+    suspend fun subtaskCount(id: Long): Int = tasks.get(id)?.let { allSubtasks(it).size } ?: 0
+
+    /**
+     * Deletes a task and its subtasks (choice 22): they are marked deleted, so "Undo" can bring them back; sync
+     * leaves them alone while [TaskUndo] holds them, and [finishDelete] ends it. Returns the ids deleted.
+     */
+    suspend fun delete(id: Long): List<Long> = db.withTransaction {
+        val t = tasks.get(id) ?: return@withTransaction emptyList()
+        val list = lists.get(t.listId) ?: return@withTransaction emptyList()
+        if (!list.writable) return@withTransaction emptyList()
+        val all = listOf(t) + allSubtasks(t)
+        val now = clock.now()
+        for (x in all) tasks.update(x.copy(state = TaskState.DELETED, modified = now))
+        all.map { it.id }
+    }
+
+    /** "Undo": the tasks come back as they were (changed ones still to be sent). */
+    suspend fun undoDelete(ids: List<Long>) = db.withTransaction {
+        for (id in ids) {
+            val t = tasks.get(id) ?: continue
+            if (t.state != TaskState.DELETED) continue
+            val server = lists.get(t.listId)?.href != null
+            val state = when {
+                !server -> TaskState.SYNCED
+                t.href == null -> TaskState.NEW
+                t.baseIcs != null -> TaskState.DIRTY
+                else -> TaskState.SYNCED
+            }
+            tasks.update(t.copy(state = state))
+        }
+    }
+
+    /** The Undo bar is gone: deletions on this phone only are final now; the others are sent by the next sync. */
+    suspend fun finishDelete(ids: List<Long>) {
+        var server = false
+        db.withTransaction {
+            for (id in ids) {
+                val t = tasks.get(id) ?: continue
+                if (t.state != TaskState.DELETED) continue
+                if (t.href == null) tasks.delete(id) else server = true
+            }
+        }
+        if (server) syncRequests.changed()
+    }
+
+    /** "Use mine" (choice 9): the phone's values for the fields both sides changed, on top of the server's version. */
+    suspend fun useMine(id: Long) {
+        val listId = db.withTransaction {
+            val t = tasks.get(id) ?: return@withTransaction null
+            val mine = t.conflictIcs ?: return@withTransaction null
+            val fields = conflictFields(t)
+            tasks.update(t.copy(conflictIcs = null, conflictFields = null))
+            db.issues().clearForTask(id, CONFLICT_KINDS)
+            editInside(id) { TaskMerge.take(it, mine, fields) }
+            t.listId
+        } ?: return
+        changed(listId)
+    }
+
+    /** "Keep this": the server's values stay; the phone's version is let go. */
+    suspend fun keepThis(id: Long) = db.withTransaction {
+        val t = tasks.get(id) ?: return@withTransaction
+        tasks.update(t.copy(conflictIcs = null, conflictFields = null))
+        db.issues().clearForTask(id, CONFLICT_KINDS)
+    }
+
+    /** The fields of a task's conflict. */
+    fun conflictFields(t: TaskEntity): List<TaskMerge.Field> =
+        t.conflictFields.orEmpty().split(',').mapNotNull { n -> TaskMerge.Field.entries.firstOrNull { it.name == n } }
+
+    /** The phone's time zone changed: due days are the phone's, so the copies are made again. */
+    suspend fun zoneChanged() = db.withTransaction {
+        val z = zone.zone()
+        for (a in listOfNotNull(db.accounts().current())) for (t in tasks.all(a.id)) {
+            val f = TaskFields.of(t.ics, z) ?: continue
+            val n = t.with(f)
+            if (n != t) tasks.update(n)
+        }
+    }
+
+    private suspend fun changed(listId: Long) {
+        if (lists.get(listId)?.href != null) syncRequests.changed()
+    }
+
+    private companion object {
+        val CONFLICT_KINDS = listOf(SyncIssueKind.TWO_VERSIONS.name, SyncIssueKind.REFUSED.name)
+    }
+}
+
+/** The phone's time zone, replaceable in tests. */
+fun interface TimeZoneSource {
+    fun zone(): ZoneId
+}
+
+/**
+ * The tasks of an account become tasks on this phone only (logging out, keeping the notes): every list loses its
+ * server link and every task keeps the phone's version (for a conflict, the phone's whole version). Deleted ones
+ * go. Called inside the caller's transaction.
+ */
+internal suspend fun keepTasksOnPhone(db: NotesDatabase, accountId: Long, zone: ZoneId = ZoneId.systemDefault()) {
+    val lists = db.taskLists()
+    val tasks = db.tasks()
+    for (l in lists.all(accountId)) if (l.href != null) lists.update(l.copy(href = null, syncToken = null, writable = true))
+    for (t in tasks.all(accountId)) {
+        if (t.state == TaskState.DELETED) { tasks.delete(t.id); continue }
+        val ics = t.conflictIcs ?: t.ics
+        val f = TaskFields.of(ics, zone)
+        val n = t.copy(ics = ics, href = null, etag = null, baseIcs = null, conflictIcs = null, conflictFields = null, state = TaskState.SYNCED)
+        tasks.update(if (f != null) n.with(f) else n)
+    }
+}

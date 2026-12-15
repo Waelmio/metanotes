@@ -32,17 +32,20 @@ jobs:
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
           persist-credentials: false
-      # Downloaded libraries are reused from the test runs on master; the app itself is built from scratch (--no-build-cache).
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
-      # Tried again after a pause: the download sites turn GitHub's shared machines away at times.
-      - name: Download the build tools
-        run: for i in 1 2 3 4; do ./gradlew help --console=plain && exit 0; sleep $((i * 20)); done; exit 1
+      # Downloads saved by the test runs on master. The app itself is built from scratch (--no-build-cache).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle.kts', 'gradle/**', 'gradle.properties', '.github/**') }}
+          restore-keys: gradle-
       - name: PC tests
-        run: ./gradlew test --no-build-cache --console=plain
+        run: bash .github/gradle.sh test --no-build-cache
       - name: Build the signed app
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -55,7 +58,7 @@ jobs:
           export SIGNING_KEY_FILE="$RUNNER_TEMP/release.p12"
           trap 'rm -f "$SIGNING_KEY_FILE"' EXIT
           printf '%s' "$SIGNING_KEY" | base64 --decode > "$SIGNING_KEY_FILE"
-          ./gradlew :app:assembleRelease -PreleaseVersion="$VERSION" --no-configuration-cache --no-build-cache --console=plain
+          bash .github/gradle.sh :app:assembleRelease -PreleaseVersion="$VERSION" --no-configuration-cache --no-build-cache
       - name: Check the signature
         run: |
           mv app/build/outputs/apk/release/app-release.apk "MetaNotes-$VERSION.apk"

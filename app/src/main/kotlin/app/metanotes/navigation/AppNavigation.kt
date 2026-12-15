@@ -1,6 +1,11 @@
 package app.metanotes.navigation
 
 import androidx.compose.runtime.Composable
+import app.metanotes.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
 import app.metanotes.ui.home.MainTab
 import app.metanotes.ui.home.MainTabs
@@ -115,6 +120,17 @@ fun AppNavigation(openTask: OpenTask? = null, onTaskOpened: () -> Unit = {}, roo
         RootState.Loading -> Unit
         RootState.NoAccount -> SetupNavigation(root)
         is RootState.Ready -> NotesNavigation(openTask, onTaskOpened)
+    }
+    // "Sync now" away from Wi-Fi, with "Only on Wi-Fi" on: one question, whichever screen asked.
+    val ask by root.askWithoutWifi.collectAsStateWithLifecycle()
+    if (ask) {
+        AlertDialog(
+            onDismissRequest = { root.answerWithoutWifi(false) },
+            title = { Text(stringResource(R.string.wifi_ask_title)) },
+            text = { Text(stringResource(R.string.wifi_ask_text)) },
+            confirmButton = { TextButton(onClick = { root.answerWithoutWifi(true) }) { Text(stringResource(R.string.wifi_ask_yes)) } },
+            dismissButton = { TextButton(onClick = { root.answerWithoutWifi(false) }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 

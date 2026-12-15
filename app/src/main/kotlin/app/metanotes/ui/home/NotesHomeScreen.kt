@@ -101,6 +101,7 @@ fun NotesHomeScreen(
         }
     }
 
+    val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -108,7 +109,7 @@ fun NotesHomeScreen(
                 state = state,
                 filter = filter,
                 accountLabel = if (account?.type == AccountType.LOCAL) stringResource(R.string.on_this_phone) else account?.displayName.orEmpty(),
-                syncLine = account?.takeIf { it.type != AccountType.LOCAL }?.let { syncLine(sync, it.lastFullSync) },
+                syncLine = account?.takeIf { it.type != AccountType.LOCAL }?.let { syncLine(sync, it.lastFullSync, waitsForWifi) },
                 syncing = sync.running,
                 onSyncNow = vm::syncNow,
                 onSelect = {
@@ -210,32 +211,41 @@ private fun SearchBar(layout: HomeLayout, offline: Boolean, onOpenFolders: () ->
 }
 
 /**
- * "You're offline. 3 changes are saved on this phone…" (as in the mockup), or, online, "2 sync problems need
- * your attention", which opens Sync status. Both open Sync status when tapped.
+ * "You're offline. 3 changes are saved on this phone…" (as in the mockup), "Waiting for Wi-Fi. …", or, online, "2 sync problems need
+ * your attention", which opens Sync status. All open Sync status when tapped.
  */
 @Composable
 private fun Banner(b: HomeBanner, onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val extra = LocalExtraColors.current
+    val quiet = b is HomeBanner.WaitsForWifi // chosen in Settings, not a problem
     Row(
         Modifier
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(extra.attentionSoft)
+            .background(if (quiet) c.surfaceContainer else extra.attentionSoft)
             .clickable(onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(painterResource(R.drawable.ic_warning), null, tint = extra.attention, modifier = Modifier.padding(end = 12.dp))
+        if (quiet) Icon(painterResource(R.drawable.ic_cloud_off), null, tint = c.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+        else Icon(painterResource(R.drawable.ic_warning), null, tint = extra.attention, modifier = Modifier.padding(end = 12.dp))
         val text = when (b) {
             is HomeBanner.Offline -> buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(stringResource(R.string.offline_banner_title)) }
                 append(" ")
                 append(
-                    if (b.waiting == 0) stringResource(R.string.offline_banner_no_changes)
-                    else pluralStringResource(R.plurals.offline_banner_changes, b.waiting, b.waiting),
+                    when {
+                        b.waiting == 0 -> stringResource(if (b.wifiOnly) R.string.wifi_banner_no_changes else R.string.offline_banner_no_changes)
+                        else -> pluralStringResource(if (b.wifiOnly) R.plurals.wifi_banner_changes else R.plurals.offline_banner_changes, b.waiting, b.waiting)
+                    },
                 )
+            }
+            is HomeBanner.WaitsForWifi -> buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(stringResource(R.string.wifi_banner_title)) }
+                append(" ")
+                append(pluralStringResource(R.plurals.wifi_banner_changes, b.waiting, b.waiting))
             }
             is HomeBanner.Attention -> buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(pluralStringResource(R.plurals.attention_banner, b.count, b.count)) }

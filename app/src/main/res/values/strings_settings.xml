@@ -5,9 +5,9 @@
     <string name="settings_every_15">Every 15 min</string>
     <string name="settings_every_hour">Every hour</string>
     <string name="settings_off">Off</string>
-    <string name="settings_background_help">Your own changes are sent a few seconds after you make them, whatever you choose here.</string>
+    <string name="settings_background_help">Your own changes are sent a few seconds after you make them, whatever you choose here. With “Only on Wi-Fi” on, they wait for Wi-Fi.</string>
     <string name="settings_wifi_only">Only on Wi-Fi</string>
-    <string name="settings_wifi_only_help">For the sync in background</string>
+    <string name="settings_wifi_only_help">For everything the app syncs by itself, also your own changes and pictures: they stay on this phone until there is Wi-Fi. Sync now asks first.</string>
     <string name="settings_notes">Notes</string>
     <string name="settings_start_view">Start view</string>
     <string name="settings_grid">Grid</string>

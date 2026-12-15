@@ -26,8 +26,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -35,12 +38,17 @@ import kotlinx.coroutines.launch
  * When sync runs. Android's WorkManager runs the background work, even after the app is closed or the phone
  * restarted:
  * - every 15 minutes (or every hour, or never, as chosen in Settings) while there is a server account; 15 is
- *   the shortest Android allows; only on Wi-Fi if chosen;
+ *   the shortest Android allows;
  * - a few seconds after a change on the phone (each new change moves it back, so typing makes one request,
  *   not one per save), and only with a network: offline, it waits and runs when the network comes back;
  * - after a failed run that is worth retrying (no connection, file locked, server trouble), with growing waits.
  *
  * "Sync now", the app's start and a new login run at once instead (their result is shown on screen).
+ *
+ * **"Only on Wi-Fi"** ([WifiRule]) holds for all of these: the background work asks Android for an unmetered
+ * network, a sync that runs stops when the Wi-Fi goes, and what is left goes out when it is back. Only a sync the
+ * user asked for may run without Wi-Fi, after a question ([askWithoutWifi]).
+ *
  * Requests that arrive while a sync runs don't queue up: they ask the running sync for one more round.
  */
 @Singleton
@@ -49,30 +57,60 @@ class SyncScheduler @Inject constructor(
     private val sync: NotesSync,
     private val db: NotesDatabase,
     private val settings: AppSettings,
+    private val auto: AutoNetwork,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) : SyncRequests {
     private val work: WorkManager get() = WorkManager.getInstance(context)
 
     override fun changed() = requestSoon()
 
-    /** Syncs [delaySeconds] from now, once there is a network. A newer request replaces a waiting one. */
+    /** Syncs [delaySeconds] from now, once there is a network (Wi-Fi, if so chosen). A newer request replaces a waiting one. */
     fun requestSoon(delaySeconds: Long = SOON_SECONDS) {
         if (sync.runAgainIfRunning()) return
-        work.enqueueUniqueWork(SOON, ExistingWorkPolicy.REPLACE, oneTime(delaySeconds))
+        scope.launch { enqueue(ExistingWorkPolicy.REPLACE, delaySeconds) }
     }
 
-    /** Syncs now, outside WorkManager (the result shows on screen). */
-    fun syncNow(): Job = scope.launch { run(fromWorker = false) }
+    private suspend fun enqueue(policy: ExistingWorkPolicy, delaySeconds: Long) {
+        work.enqueueUniqueWork(SOON, policy, oneTime(delaySeconds, settings.syncWifiOnly.first()))
+    }
 
-    /** One sync, plus what it leaves to do: a request it couldn't serve, or a retry when the network is back. */
-    suspend fun run(fromWorker: Boolean): SyncResult {
-        val r = sync.sync()
+    private val _askWithoutWifi = MutableStateFlow(false)
+
+    /** True while the question "You're not on Wi-Fi. Sync once anyway?" is to be shown. */
+    val askWithoutWifi: StateFlow<Boolean> = _askWithoutWifi
+
+    /**
+     * The user asked for a sync ("Sync now", or a login that needs one): runs now, outside WorkManager (the result
+     * shows on screen). Waiting for Wi-Fi, it asks first; offline it just tries, so the answer says what is wrong.
+     */
+    fun syncNow(): Job = scope.launch {
+        if (auto.waitingNow()) _askWithoutWifi.value = true
+        else run(fromWorker = false, anyNetwork = true)
+    }
+
+    /** The answer to [askWithoutWifi]. Yes: this one sync may use any network. */
+    fun answerWithoutWifi(yes: Boolean) {
+        _askWithoutWifi.value = false
+        if (yes) scope.launch { run(fromWorker = false, anyNetwork = true) }
+    }
+
+    /** The sync when the app opens: now, or once there is Wi-Fi. */
+    fun syncOnOpen(): Job = scope.launch { run(fromWorker = false) }
+
+    /**
+     * One sync, plus what it leaves to do: a request it couldn't serve, or a retry when the network is back. Without
+     * [anyNetwork] it keeps to "Only on Wi-Fi": [SyncResult.WaitsForWifi] when it may not run, or had to stop.
+     */
+    suspend fun run(fromWorker: Boolean, anyNetwork: Boolean = false): SyncResult {
+        val r = if (anyNetwork) sync.sync() else auto.whileAllowed { sync.sync() } ?: SyncResult.WaitsForWifi
         when {
+            // (The worker waits by its own rule and tries again.)
+            r == SyncResult.WaitsForWifi -> if (!fromWorker) enqueue(ExistingWorkPolicy.KEEP, 0)
             sync.takeLeftover() -> requestSoon()
             // (The worker retries by itself, with growing waits.)
             !fromWorker && SyncWork.retryable(r) -> {
                 val offline = r is SyncResult.Failed && r.reason == SyncFailure.OFFLINE
-                work.enqueueUniqueWork(SOON, ExistingWorkPolicy.KEEP, oneTime(if (offline) 0 else RETRY_SECONDS))
+                enqueue(ExistingWorkPolicy.KEEP, if (offline) 0 else RETRY_SECONDS)
             }
         }
         return r
@@ -82,6 +120,7 @@ class SyncScheduler @Inject constructor(
     fun start() {
         scope.launch {
             val server = db.accounts().observeCurrent().map { it?.type == AccountType.NEXTCLOUD }
+            var wifiBefore: Boolean? = null
             combine(server, settings.syncWifiOnly, settings.syncInterval) { s, wifi, every -> Triple(s, wifi, every) }
                 .distinctUntilChanged()
                 .collect { (hasServer, wifiOnly, every) ->
@@ -91,7 +130,7 @@ class SyncScheduler @Inject constructor(
                         work.cancelUniqueWork(PERIODIC)
                     } else if (hasServer) {
                         val periodic = PeriodicWorkRequestBuilder<SyncWorker>(minutes!!, TimeUnit.MINUTES)
-                            .setConstraints(network(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED))
+                            .setConstraints(network(wifiOnly))
                             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_SECONDS, TimeUnit.SECONDS)
                             .build()
                         work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, periodic)
@@ -99,17 +138,23 @@ class SyncScheduler @Inject constructor(
                         work.cancelUniqueWork(PERIODIC)
                         work.cancelUniqueWork(SOON)
                     }
+                    // "Only on Wi-Fi" switched: what waits to be sent follows the new choice.
+                    if (hasServer && wifiBefore != null && wifiBefore != wifiOnly) {
+                        work.enqueueUniqueWork(SOON, ExistingWorkPolicy.REPLACE, oneTime(0, wifiOnly))
+                    }
+                    wifiBefore = wifiOnly
                 }
         }
     }
 
-    private fun oneTime(delaySeconds: Long) = OneTimeWorkRequestBuilder<SyncWorker>()
+    private fun oneTime(delaySeconds: Long, wifiOnly: Boolean) = OneTimeWorkRequestBuilder<SyncWorker>()
         .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-        .setConstraints(network(NetworkType.CONNECTED))
+        .setConstraints(network(wifiOnly))
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    private fun network(type: NetworkType) = Constraints.Builder().setRequiredNetworkType(type).build()
+    private fun network(wifiOnly: Boolean) =
+        Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build()
 
     companion object {
         const val SOON = "sync-soon"
@@ -128,6 +173,7 @@ object SyncWork {
     fun retryable(r: SyncResult): Boolean = when (r) {
         is SyncResult.Done -> r.notSent > 0
         is SyncResult.Failed -> r.reason == SyncFailure.OFFLINE || r.reason == SyncFailure.LOCKED || r.reason == SyncFailure.SERVER
+        SyncResult.WaitsForWifi -> true
         SyncResult.NothingNew, SyncResult.NoServer -> false
     }
 }

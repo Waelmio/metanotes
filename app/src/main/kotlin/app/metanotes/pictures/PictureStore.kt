@@ -11,6 +11,7 @@ import app.metanotes.data.Clock
 import app.metanotes.data.db.AttachmentEntity
 import app.metanotes.data.db.NotesDatabase
 import app.metanotes.data.db.PictureState
+import app.metanotes.sync.AutoNetwork
 import app.metanotes.sync.BackendProvider
 import java.io.File
 import java.io.IOException
@@ -23,6 +24,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +56,8 @@ enum class MissingReason {
     NOT_ON_SERVER,
     /** Not downloaded yet, and the server can't be reached now. */
     OFFLINE,
+    /** Not downloaded yet, and "Only on Wi-Fi" is on without Wi-Fi: a tap loads it, or it comes with Wi-Fi. */
+    WAITS_FOR_WIFI,
     /** The note has no server (kept on the phone only, or not sent yet) and the phone has no such picture. */
     NO_SERVER,
     /** The server's Notes app is older than 4.12.3 (Notes API 1.4) and serves no pictures. */
@@ -75,6 +79,7 @@ class PictureStore @Inject constructor(
     private val files: PictureFiles,
     private val backends: BackendProvider,
     private val clock: Clock,
+    private val auto: AutoNetwork = AutoNetwork.Always,
 ) {
     private val downloads = ConcurrentHashMap<String, Mutex>()
 
@@ -144,8 +149,9 @@ class PictureStore @Inject constructor(
     /**
      * The picture [link] of the note [noteId]: the phone's copy, or else (for a file next to the note on the
      * server) a copy downloaded now and kept. Never throws for a server problem: the reason comes back instead.
+     * [asked]: the user tapped for this picture, so it loads without Wi-Fi too ("Only on Wi-Fi").
      */
-    suspend fun get(noteId: Long, link: String): PictureResult = withContext(Dispatchers.IO) {
+    suspend fun get(noteId: Long, link: String, asked: Boolean = false): PictureResult = withContext(Dispatchers.IO) {
         val note = db.notes().get(noteId) ?: return@withContext PictureResult.Missing(MissingReason.NO_SERVER)
         known(note.accountId, noteId, link)?.let { return@withContext it }
         if (!PictureLinks.isServerFile(link)) return@withContext PictureResult.Missing(MissingReason.NOT_A_FILE)
@@ -159,6 +165,9 @@ class PictureStore @Inject constructor(
         val backend = backends.backendFor(account) ?: return@withContext PictureResult.Missing(MissingReason.NO_SERVER)
         downloads.getOrPut("$noteId\n$link") { Mutex() }.withLock {
             known(note.accountId, noteId, link)?.let { return@withLock it }
+            if (!asked && !auto.allowedNow()) {
+                return@withLock PictureResult.Missing(if (auto.waitingNow()) MissingReason.WAITS_FOR_WIFI else MissingReason.OFFLINE)
+            }
             val part = files.partFile()
             try {
                 try {
@@ -198,6 +207,11 @@ class PictureStore @Inject constructor(
                 part.delete()
             }
         }.also { downloads.remove("$noteId\n$link") }
+    }
+
+    /** Waits until pictures may load by themselves (Wi-Fi is back, or "Only on Wi-Fi" was turned off). */
+    suspend fun awaitNetwork() {
+        auto.allowed.first { it }
     }
 
     /** The pictures of note [noteId] waiting to be sent: their link → their row id (for the upload labels). */

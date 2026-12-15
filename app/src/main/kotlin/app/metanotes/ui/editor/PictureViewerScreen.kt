@@ -47,7 +47,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class PictureViewerViewModel @Inject constructor(private val store: PictureStore) : ViewModel() {
-    suspend fun load(noteId: Long, link: String): PictureResult = store.get(noteId, link)
+    /** The user opened this picture, so it loads on any network. */
+    suspend fun load(noteId: Long, link: String): PictureResult = store.get(noteId, link, asked = true)
 }
 
 /** What the viewer shows: the picture (a file or a `data:` picture's bytes), or a message. */

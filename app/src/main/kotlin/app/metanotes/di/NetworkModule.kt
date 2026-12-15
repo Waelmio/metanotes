@@ -81,6 +81,9 @@ abstract class BackendModule {
     abstract fun syncRequests(impl: SyncScheduler): SyncRequests
 
     @Binds
+    abstract fun autoNetwork(impl: app.metanotes.sync.WifiRule): app.metanotes.sync.AutoNetwork
+
+    @Binds
     abstract fun deleteHolds(impl: UndoDelete): DeleteHolds
 
     @Binds

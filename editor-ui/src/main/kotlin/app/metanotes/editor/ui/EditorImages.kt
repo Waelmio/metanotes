@@ -27,6 +27,9 @@ interface EditorImages {
     /** The user tapped a picture that was already selected (or any picture of a read-only note): show it big. */
     fun open(target: String)
 
+    /** The user tapped a box shown with [EditorImage.loadOnTap]: load that picture now. */
+    fun load(target: String) {}
+
     companion object {
         /** The bytes of a `data:image/…;base64,…` link, or null if [target] is not one (or is broken). */
         fun dataUriBytes(target: String): ByteArray? {
@@ -46,7 +49,8 @@ interface EditorImages {
  * What to draw for a picture. With a [bitmap], the picture (as wide as the text box at most, by its natural
  * [width] and [height] in pixels when given, else the bitmap's). Without one, a grey box with [message]
  * ("Loading…", "Picture not found…"). [badge] is a small label over the picture's lower left corner
- * ("Waiting to upload", "Uploading 60%"), with a bar when [progress] (0 to 1) is set.
+ * ("Waiting to upload", "Uploading 60%"), with a bar when [progress] (0 to 1) is set. [loadOnTap]: the picture waits
+ * for something (Wi-Fi), and a tap on the box loads it now ([EditorImages.load]) instead of moving the cursor there.
  */
 data class EditorImage(
     val bitmap: Bitmap? = null,
@@ -55,6 +59,7 @@ data class EditorImage(
     val message: String? = null,
     val badge: String? = null,
     val progress: Float? = null,
+    val loadOnTap: Boolean = false,
 )
 
 /** A text box's link to its pictures: their state, the width they may take, redrawing. */

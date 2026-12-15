@@ -73,6 +73,7 @@ import app.metanotes.data.db.AccountType
 import app.metanotes.di.ApplicationScope
 import app.metanotes.sync.NotesSync
 import app.metanotes.sync.SyncScheduler
+import app.metanotes.sync.WifiRule
 import app.metanotes.sync.SyncStatus
 import app.metanotes.ui.common.syncLine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -111,8 +112,10 @@ class SettingsViewModel @Inject constructor(
     private val notesSync: NotesSync,
     private val scheduler: SyncScheduler,
     private val settings: AppSettings,
+    wifi: WifiRule,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+    val waitsForWifi: StateFlow<Boolean> = wifi.waiting
     val account: StateFlow<AccountEntity?> = repo.currentAccount.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val sync: StateFlow<SyncStatus> = notesSync.status
 
@@ -210,6 +213,7 @@ fun SettingsScreen(
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     val interval by vm.interval.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
+    val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     val layout by vm.layout.collectAsStateWithLifecycle()
     val symbols by vm.symbols.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
@@ -260,7 +264,7 @@ fun SettingsScreen(
                 }
                 SettingRow {
                     Label(
-                        syncLine(sync, a.lastFullSync),
+                        syncLine(sync, a.lastFullSync, waitsForWifi),
                         if (waiting == 0) stringResource(R.string.no_changes_waiting) else pluralStringResource(R.plurals.changes_waiting, waiting, waiting),
                         Modifier.weight(1f),
                     )

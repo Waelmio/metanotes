@@ -22,6 +22,7 @@ import app.metanotes.sync.NetworkMonitor
 import app.metanotes.sync.NotesSync
 import app.metanotes.sync.SyncFailure
 import app.metanotes.sync.SyncScheduler
+import app.metanotes.sync.WifiRule
 import app.metanotes.sync.SyncStatus
 import app.metanotes.sync.toFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,11 +47,13 @@ class SyncStatusViewModel @Inject constructor(
     private val backends: BackendProvider,
     private val certificates: TrustedCertificates,
     network: NetworkMonitor,
+    wifi: WifiRule,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     val account: StateFlow<AccountEntity?> = repo.currentAccount.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val sync: StateFlow<SyncStatus> = notesSync.status
     val online: StateFlow<Boolean> = network.online
+    val waitsForWifi: StateFlow<Boolean> = wifi.waiting
 
     val issues: StateFlow<List<IssueRow>?> = repo.currentAccount
         .flatMapLatest { a -> if (a == null) emptyFlow() else repo.issues(a.id) }

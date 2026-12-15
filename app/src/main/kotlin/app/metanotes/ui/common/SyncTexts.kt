@@ -23,12 +23,16 @@ fun failureText(f: SyncFailure): String = stringResource(
     },
 )
 
-/** One line about the sync: "Syncing…", "Synced 2 minutes ago", "Sync failed: …". */
+/** One line about the sync: "Syncing…", "Synced 2 minutes ago", "Waiting for Wi-Fi · synced 2 hours ago", "Sync failed: …". */
 @Composable
-fun syncLine(status: SyncStatus, lastFullSync: Long?): String {
+fun syncLine(status: SyncStatus, lastFullSync: Long?, waitsForWifi: Boolean = false): String {
     val last = status.last
     return when {
         status.running -> stringResource(R.string.syncing)
+        waitsForWifi && !isProblem(status, true) -> stringResource(R.string.wifi_waiting).let { w ->
+            if (lastFullSync == null) w
+            else stringResource(R.string.wifi_waiting_synced, syncLine(SyncStatus(), lastFullSync).replaceFirstChar { it.lowercase() })
+        }
         last is SyncResult.Failed -> stringResource(R.string.sync_failed, failureText(last.reason))
         lastFullSync != null && System.currentTimeMillis() - lastFullSync < 60_000 -> stringResource(R.string.synced_just_now)
         lastFullSync != null -> stringResource(
@@ -37,4 +41,10 @@ fun syncLine(status: SyncStatus, lastFullSync: Long?): String {
         )
         else -> stringResource(R.string.not_synced_yet)
     }
+}
+
+/** Whether the last sync failed in a way worth showing. Waiting for Wi-Fi, an earlier lost connection is none. */
+fun isProblem(status: SyncStatus, waitsForWifi: Boolean): Boolean {
+    val last = status.last
+    return last is SyncResult.Failed && !(waitsForWifi && last.reason == SyncFailure.OFFLINE)
 }

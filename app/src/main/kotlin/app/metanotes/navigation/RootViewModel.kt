@@ -34,9 +34,14 @@ class RootViewModel @Inject constructor(private val repo: NotesRepository, priva
         // A server account that was already there when the app opened: bring its notes up to date.
         // (A new login starts its own first sync. Background sync runs from WorkManager, see SyncScheduler.)
         viewModelScope.launch {
-            if (repo.currentAccount.first()?.type == AccountType.NEXTCLOUD) sync.syncNow()
+            if (repo.currentAccount.first()?.type == AccountType.NEXTCLOUD) sync.syncOnOpen()
         }
     }
+
+    /** "You're not on Wi-Fi. Sync once anyway?", asked over whatever screen is open. */
+    val askWithoutWifi: StateFlow<Boolean> = sync.askWithoutWifi
+
+    fun answerWithoutWifi(yes: Boolean) = sync.answerWithoutWifi(yes)
 
     fun useLocal() {
         viewModelScope.launch { repo.createLocalAccount() }

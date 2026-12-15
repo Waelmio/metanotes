@@ -131,6 +131,7 @@
     <string name="waiting_to_sync">Waiting to sync · %1$d</string>
     <string name="all_ok_title">Nothing needs your attention</string>
     <string name="all_ok_text">Your notes on this phone and on the server are in step.</string>
+    <string name="all_ok_wifi">Changes waiting are sent by themselves once the phone is on Wi-Fi.</string>
     <string name="all_ok_waiting">Changes waiting are sent by themselves once the server can be reached.</string>
     <string name="retry_now">Retry now</string>
     <string name="not_synced">Not synced</string>
@@ -161,6 +162,18 @@
     </plurals>
     <string name="offline_banner_no_changes">Your notes are on this phone. Changes will sync when you\'re back online.</string>
     <string name="offline">Offline</string>
+    <string name="wifi_banner_title">Waiting for Wi-Fi.</string>
+    <plurals name="wifi_banner_changes">
+        <item quantity="one">%1$d change is saved on this phone and will sync when you\'re on Wi-Fi.</item>
+        <item quantity="other">%1$d changes are saved on this phone and will sync when you\'re on Wi-Fi.</item>
+    </plurals>
+    <string name="wifi_banner_no_changes">Your notes are on this phone. Changes will sync when you\'re on Wi-Fi.</string>
+    <string name="wifi_waiting">Waiting for Wi-Fi</string>
+    <string name="wifi_waiting_synced">Waiting for Wi-Fi · %1$s</string>
+    <string name="wifi_waiting_why">Waiting for Wi-Fi: “Only on Wi-Fi” is on in Settings. Nothing is wrong; changes sync by themselves when the phone is on Wi-Fi.</string>
+    <string name="wifi_ask_title">You\'re not on Wi-Fi</string>
+    <string name="wifi_ask_text">Sync once anyway? This may use your mobile data. “Only on Wi-Fi” stays on.</string>
+    <string name="wifi_ask_yes">Sync once</string>
     <plurals name="attention_banner">
         <item quantity="one">%1$d sync problem needs your attention.</item>
         <item quantity="other">%1$d sync problems need your attention.</item>
@@ -195,6 +208,7 @@
     <string name="pictures_too_old">Pictures need the Notes app 4.12.3 or newer on your Nextcloud. Ask your Nextcloud\'s admin to update it.</string>
     <string name="picture_loading">Loading…</string>
     <string name="picture_not_on_server">Picture not found on the server</string>
+    <string name="picture_waits_for_wifi">Waiting for Wi-Fi · tap to load</string>
     <string name="picture_offline">Not downloaded yet · no connection</string>
     <string name="picture_no_server">Picture not on this phone</string>
     <string name="picture_too_old">Pictures need Notes 4.12.3 or newer on your Nextcloud</string>

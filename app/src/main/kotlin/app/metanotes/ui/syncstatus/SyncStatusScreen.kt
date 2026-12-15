@@ -60,6 +60,7 @@ import app.metanotes.data.db.WaitingNote
 import app.metanotes.sync.SyncResult
 import app.metanotes.ui.common.NotSyncedMark
 import app.metanotes.ui.common.failureText
+import app.metanotes.ui.common.isProblem
 import app.metanotes.ui.login.CertificateDialog
 import app.metanotes.ui.theme.LocalExtraColors
 
@@ -81,7 +82,9 @@ fun SyncStatusScreen(
     val issues by vm.issues.collectAsStateWithLifecycle()
     val waitingNotes by vm.waiting.collectAsStateWithLifecycle()
     val waitingTasks by vm.waitingTasks.collectAsStateWithLifecycle()
+    val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     val waiting = waitingNotes.size + waitingTasks.size
+    val failed = isProblem(sync, waitsForWifi)
     val c = MaterialTheme.colorScheme
 
     Surface(Modifier.fillMaxSize(), color = c.background) {
@@ -100,16 +103,17 @@ fun SyncStatusScreen(
                 val r = sync.last
                 when {
                     sync.running -> Text(stringResource(R.string.syncing), fontSize = 14.sp, color = c.primary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-                    r is SyncResult.Failed -> Text(
+                    failed && r is SyncResult.Failed -> Text(
                         stringResource(R.string.last_try_failed, failureText(r.reason)),
                         fontSize = 14.sp,
                         color = c.error,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
+                if (waitsForWifi && !sync.running) WaitsForWifi()
                 if (list != null) {
                     if (list.isEmpty()) {
-                        AllOk(inStep = waiting == 0 && sync.last !is SyncResult.Failed)
+                        AllOk(inStep = waiting == 0 && !failed && !waitsForWifi, waitsForWifi)
                     } else {
                         SectionTitle(stringResource(R.string.needs_attention, list.size))
                         for (issue in list) IssueCard(
@@ -132,7 +136,7 @@ fun SyncStatusScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
             }
             HorizontalDivider(color = c.outlineVariant)
-            val problems = !list.isNullOrEmpty() || sync.last is SyncResult.Failed || waiting > 0
+            val problems = !list.isNullOrEmpty() || failed || (waiting > 0 && !waitsForWifi)
             Button(
                 onClick = { vm.retryNow() },
                 enabled = !sync.running && account?.serverUrl != null,
@@ -155,8 +159,21 @@ private fun SectionTitle(text: String) {
     )
 }
 
+/** Why nothing is sent now: "Only on Wi-Fi". A calm note, not a problem. */
 @Composable
-private fun AllOk(inStep: Boolean) {
+private fun WaitsForWifi() {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().background(c.surfaceContainer, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_cloud_off), null, tint = c.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+        Text(stringResource(R.string.wifi_waiting_why), fontSize = 14.sp, lineHeight = 20.sp, color = c.onSurface)
+    }
+}
+
+@Composable
+private fun AllOk(inStep: Boolean, waitsForWifi: Boolean) {
     val c = MaterialTheme.colorScheme
     val ok = LocalExtraColors.current.synced
     Row(
@@ -166,7 +183,7 @@ private fun AllOk(inStep: Boolean) {
         Icon(painterResource(R.drawable.ic_check_circle), null, tint = ok, modifier = Modifier.padding(end = 12.dp))
         Column {
             Text(stringResource(R.string.all_ok_title), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(if (inStep) R.string.all_ok_text else R.string.all_ok_waiting), fontSize = 14.sp, lineHeight = 20.sp, color = c.onSurfaceVariant)
+            Text(stringResource(if (inStep) R.string.all_ok_text else if (waitsForWifi) R.string.all_ok_wifi else R.string.all_ok_waiting), fontSize = 14.sp, lineHeight = 20.sp, color = c.onSurfaceVariant)
         }
     }
 }

@@ -43,6 +43,9 @@ sealed interface SyncResult {
     /** Nothing to send, and the server said nothing changed since the last sync. */
     data object NothingNew : SyncResult
 
+    /** Not run, or stopped: "Only on Wi-Fi" is on and the phone isn't on Wi-Fi. It runs by itself once it is. */
+    data object WaitsForWifi : SyncResult
+
     /** The account has no server (local only). */
     data object NoServer : SyncResult
 

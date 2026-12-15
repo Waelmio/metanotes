@@ -727,14 +727,14 @@ internal class MarkdownEditText(
 
     /**
      * A tap on a selected picture (the cursor is on its line), or on any picture of a read-only note, opens it.
-     * A tap on another picture is left to the text box: it puts the cursor on the picture's line.
+     * A tap on a box that waits to be loaded loads it. A tap on another picture is left to the text box: it puts the cursor on the picture's line.
      */
     private fun pictureTouch(event: MotionEvent): Boolean {
         val source = images ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val p = pictureAt(event.x, event.y) ?: return false
-                if (!p.selected && !c.readOnly) return false
+                if (!p.selected && !c.readOnly && !p.holder.image.loadOnTap) return false
                 pressedPicture = p
                 return true
             }
@@ -742,7 +742,9 @@ internal class MarkdownEditText(
             MotionEvent.ACTION_UP -> {
                 val p = pressedPicture ?: return false
                 pressedPicture = null
-                if (pictureAt(event.x, event.y) === p) source.open(p.holder.target)
+                if (pictureAt(event.x, event.y) === p) {
+                    if (p.holder.image.loadOnTap) source.load(p.holder.target) else source.open(p.holder.target)
+                }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {

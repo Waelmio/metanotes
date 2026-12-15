@@ -18,12 +18,17 @@ import coil3.toBitmap
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 
 /**
@@ -46,7 +51,21 @@ class NotePictures(
     override fun show(target: String, maxWidthPx: Int, update: (EditorImage) -> Unit): AutoCloseable {
         val job = scope.launch(Dispatchers.Main.immediate) {
             update(EditorImage(message = context.getString(R.string.picture_loading)))
-            val data: Any = EditorImages.dataUriBytes(target) ?: when (val r = store.get(noteId, target)) {
+            var found = if (target.startsWith("data:")) null else store.get(noteId, target, asked = target in asked.value)
+            while (found is PictureResult.Missing && found.reason == MissingReason.WAITS_FOR_WIFI) {
+                update(EditorImage(message = context.getString(R.string.picture_waits_for_wifi), loadOnTap = true))
+                // Until it is tapped, or the phone is on Wi-Fi again.
+                coroutineScope {
+                    val wifi = launch { store.awaitNetwork() }
+                    val tap = launch { asked.first { target in it } }
+                    select { wifi.onJoin {}; tap.onJoin {} }
+                    wifi.cancel()
+                    tap.cancel()
+                }
+                update(EditorImage(message = context.getString(R.string.picture_loading)))
+                found = store.get(noteId, target, asked = target in asked.value)
+            }
+            val data: Any = EditorImages.dataUriBytes(target) ?: when (val r = found ?: PictureResult.Missing(MissingReason.FAILED)) {
                 is PictureResult.Ready -> r.file
                 is PictureResult.Missing -> {
                     update(EditorImage(message = context.getString(messageFor(r.reason))))
@@ -88,6 +107,11 @@ class NotePictures(
 
     override fun open(target: String) = onOpen(target)
 
+    /** Pictures tapped for while there is no Wi-Fi ("Only on Wi-Fi"). */
+    private val asked = MutableStateFlow(emptySet<String>())
+
+    override fun load(target: String) = asked.update { it + target }
+
     /**
      * The picture's own size in pixels (Coil read it smaller): a small picture is shown at its size, not
      * stretched. Turned the way the bitmap is (a photo's orientation mark may have turned it).
@@ -108,6 +132,7 @@ class NotePictures(
         fun messageFor(reason: MissingReason): Int = when (reason) {
             MissingReason.NOT_ON_SERVER -> R.string.picture_not_on_server
             MissingReason.OFFLINE -> R.string.picture_offline
+            MissingReason.WAITS_FOR_WIFI -> R.string.picture_waits_for_wifi
             MissingReason.NO_SERVER -> R.string.picture_no_server
             MissingReason.NOT_SUPPORTED -> R.string.picture_too_old
             MissingReason.NOT_A_FILE -> R.string.picture_from_web

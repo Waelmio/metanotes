@@ -16,6 +16,8 @@ import app.metanotes.data.db.SyncIssueKind
 import app.metanotes.sync.NetworkMonitor
 import app.metanotes.sync.NotesSync
 import app.metanotes.sync.SyncScheduler
+import app.metanotes.sync.WifiRule
+import app.metanotes.data.TasksRepository
 import app.metanotes.sync.SyncStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -47,8 +49,10 @@ sealed interface NoteFilter {
 
 /** The banner under the search bar. */
 sealed interface HomeBanner {
-    /** No network: [waiting] changes are kept on the phone until it is back. */
-    data class Offline(val waiting: Int) : HomeBanner
+    /** No network: [waiting] changes are kept on the phone until it is back (or, with [wifiOnly], until there is Wi-Fi). */
+    data class Offline(val waiting: Int, val wifiOnly: Boolean = false) : HomeBanner
+    /** "Only on Wi-Fi" is on and the phone isn't on Wi-Fi: [waiting] changes are kept until it is. Not a problem. */
+    data class WaitsForWifi(val waiting: Int) : HomeBanner
     /** [count] sync problems need you (a conflict to review, the login to renew…): opens Sync status. */
     data class Attention(val count: Int) : HomeBanner
 }
@@ -82,9 +86,13 @@ class HomeViewModel @Inject constructor(
     private val notesSync: NotesSync,
     private val scheduler: SyncScheduler,
     network: NetworkMonitor,
+    private val wifi: WifiRule,
+    tasks: TasksRepository,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     val sync: StateFlow<SyncStatus> = notesSync.status
+
+    val waitsForWifi: StateFlow<Boolean> = wifi.waiting
 
     /** Runs a sync now (it outlives this screen). */
     fun syncNow() = scheduler.syncNow()
@@ -94,7 +102,14 @@ class HomeViewModel @Inject constructor(
     /** What the banner under the search bar says, for a server account (local notes have none). */
     val banner: StateFlow<HomeBanner?> = account.flatMapLatest { a ->
         if (a == null || a.type == AccountType.LOCAL) flowOf(null)
-        else combine(network.online, repo.waiting(a.id), repo.issues(a.id)) { online, waiting, issues ->
+        else combine(
+            network.online,
+            repo.waiting(a.id),
+            repo.issues(a.id),
+            if (a.tasksOn) tasks.waiting(a.id) else flowOf(emptyList()),
+            combine(wifi.wifiOnly, wifi.waiting, ::Pair),
+        ) { online, waitingNotes, issues, waitingTasks, (wifiOnly, waitsForWifi) ->
+            val waiting = waitingNotes.size + waitingTasks.size
             // Problems only you can settle (the others are retried by themselves).
             val attention = issues.count {
                 when (it.kind) {
@@ -104,8 +119,10 @@ class HomeViewModel @Inject constructor(
                 }
             }
             when {
-                !online -> HomeBanner.Offline(waiting.size)
+                !online -> HomeBanner.Offline(waiting, wifiOnly)
                 attention > 0 -> HomeBanner.Attention(attention)
+                // Only when something waits: on mobile data all day, it would always be there.
+                waitsForWifi && waiting > 0 -> HomeBanner.WaitsForWifi(waiting)
                 else -> null
             }
         }

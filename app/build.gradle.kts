@@ -14,6 +14,16 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+// A release build on GitHub (.github/workflows/release.yml) passes its version, "1.2.3" or "1.2", and its signing key.
+// The number Android compares to allow an update is made from it: 1.2.3 is 10203.
+val releaseVersion: String? = providers.gradleProperty("releaseVersion").orNull
+val releaseCode: Int? = releaseVersion?.let { v ->
+    val parts = v.split('.').map { it.toIntOrNull() ?: error("releaseVersion must look like 1.2.3, not $v") }
+    require(parts.size in 2..3 && parts.drop(1).all { it in 0..99 }) { "releaseVersion must look like 1.2.3, not $v" }
+    parts[0] * 10_000 + parts[1] * 100 + (parts.getOrNull(2) ?: 0)
+}
+val signingKeyFile: String? = providers.environmentVariable("SIGNING_KEY_FILE").orNull
+
 android {
     namespace = "app.metanotes"
     compileSdk {
@@ -24,13 +34,25 @@ android {
         applicationId = "app.metanotes"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = releaseCode ?: 1
+        versionName = releaseVersion ?: "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Without the key (any build on a PC) the release APK is left unsigned.
+    if (signingKeyFile != null) {
+        signingConfigs.create("release") {
+            storeFile = file(signingKeyFile)
+            storeType = "PKCS12"
+            storePassword = providers.environmentVariable("SIGNING_PASSWORD").get()
+            keyAlias = "metanotes"
+            keyPassword = storePassword
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
         }
     }

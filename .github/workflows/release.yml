@@ -1,0 +1,63 @@
+# When a release is published on GitHub: tests the app, builds it signed, and adds the APK to that release.
+# The release's tag is the version: v1.2.3 (or v1.2). Each version must be higher than the one before, or phones
+# refuse the update.
+# Needs two repository secrets, made once with `.\run signing-key`: SIGNING_KEY and SIGNING_PASSWORD.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build the APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # to add the APK to the release
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Read the version from the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]; then
+            echo "::error::The tag must look like v1.2 or v1.2.3, and it is '$TAG'."
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+      # No cache here: what is signed is built from scratch.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: PC tests
+        run: ./gradlew test --console=plain
+      - name: Build the signed app
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::The secrets SIGNING_KEY and SIGNING_PASSWORD are missing (make them with: .\\run signing-key)."
+            exit 1
+          fi
+          export SIGNING_KEY_FILE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$SIGNING_KEY_FILE"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$SIGNING_KEY_FILE"
+          ./gradlew :app:assembleRelease -PreleaseVersion="$VERSION" --no-configuration-cache --console=plain
+      - name: Check the signature
+        run: |
+          mv app/build/outputs/apk/release/app-release.apk "MetaNotes-$VERSION.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "MetaNotes-$VERSION.apk"
+          sha256sum "MetaNotes-$VERSION.apk"
+      - name: Add the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "MetaNotes-$VERSION.apk" --repo "$GITHUB_REPOSITORY" --clobber

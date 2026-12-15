@@ -307,6 +307,59 @@ class TasksSyncTest {
         assertTrue(VTodo.parse(serverIcs("home", "trip-0"), zone)!!.done)
     }
 
+    /** A repeat set on the phone: sent, moved on by each tick with its subtasks open again, and closed after the last time. */
+    @Test
+    fun aRepeatSetHereMovesOnAndEnds() = runTest {
+        syncOk()
+        val id = phone("weekend-trip").id
+        val today = LocalDate.of(2026, 12, 14) // a Monday
+        fun dueIs(ics: String) = VTodo.parse(ics, zone)!!.due!!.date
+        repo.edit(id) { app.metanotes.backend.ical.ICalEdit.due(it, app.metanotes.backend.ical.TaskTime.Day(today)) }
+        val rule = app.metanotes.backend.ical.Repeats.Rule("WEEKLY", count = 2, days = listOf(java.time.DayOfWeek.THURSDAY))
+        repo.edit(id) { app.metanotes.backend.ical.Repeats.set(it, rule, today, zone) }
+        syncOk()
+        assertEquals("FREQ=WEEKLY;BYDAY=TH;COUNT=2", VTodo.parse(serverIcs("home", "weekend-trip"), zone)!!.rrule)
+        assertEquals(LocalDate.of(2026, 12, 17), dueIs(serverIcs("home", "weekend-trip")))
+        assertTrue(phone("weekend-trip").repeats)
+
+        repo.setDone(phone("trip-0").id, true)
+        repo.setDone(phone("trip-1").id, true)
+        repo.setDone(id, true)
+        assertFalse(phone("weekend-trip").done)
+        assertTrue("open again for the next round", (0..3).none { runCatchingDone("trip-$it") })
+        syncOk()
+        assertEquals(LocalDate.of(2026, 12, 24), dueIs(serverIcs("home", "weekend-trip")))
+        assertFalse(VTodo.parse(serverIcs("home", "trip-0"), zone)!!.done)
+        // The last time closes it, subtasks too.
+        repo.setDone(id, true)
+        assertTrue(phone("weekend-trip").done)
+        assertTrue((0..3).all { runCatchingDone("trip-$it") })
+    }
+
+    /** The repeat changed on both sides: the server's stays, the phone's is kept for "Use mine". */
+    @Test
+    fun aRepeatChangedOnBothSidesIsAConflict() = runTest {
+        syncOk()
+        val id = phone("kettle").id
+        repo.edit(id) { app.metanotes.backend.ical.Repeats.set(it, app.metanotes.backend.ical.Repeats.Rule("YEARLY"), LocalDate.now(), zone) }
+        val k = store.objects("home").first { it.uid == "kettle" }
+        backend().use2 { b ->
+            val on = b.fetch(db.taskLists().get(phone("kettle").listId)!!.href!!, listOf(phone("kettle").href!!)).single()
+            b.update(on.href, app.metanotes.backend.ical.ICalEdit.rrule(on.ics, "FREQ=WEEKLY"), on.etag!!)
+        }
+        assertFalse(k.ics == serverIcs("home", "kettle"))
+        syncOk()
+        assertEquals("REPEAT", phone("kettle").conflictFields)
+        assertEquals("FREQ=WEEKLY", VTodo.parse(phone("kettle").ics, zone)!!.rrule)
+        repo.useMine(id)
+        syncOk()
+        assertEquals("FREQ=YEARLY", VTodo.parse(serverIcs("home", "kettle"), zone)!!.rrule)
+    }
+
+    private suspend fun TasksBackend.use2(f: suspend (TasksBackend) -> Unit) {
+        try { f(this) } finally { (this as? AutoCloseable)?.close() }
+    }
+
     private suspend fun runCatchingDone(uid: String) = phone(uid).done
 
     @Test

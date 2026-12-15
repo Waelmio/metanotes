@@ -100,7 +100,8 @@ data class VTodo(
                 parentUid = parent?.takeIf { it.isNotEmpty() },
                 sortOrder = first("X-APPLE-SORT-ORDER")?.value?.trim()?.toLongOrNull(),
                 hideSubtasks = first("X-OC-HIDESUBTASKS")?.value?.trim() == "1",
-                rrule = first("RRULE")?.value?.trim(),
+                // More than one rule (rare) is kept as several lines: not a simple rule.
+                rrule = own.filter { it.name == "RRULE" }.joinToString("\n") { it.value.trim() }.ifEmpty { null },
                 created = first("CREATED")?.value?.let(TaskTime::parseUtc),
                 lastModified = first("LAST-MODIFIED")?.value?.let(TaskTime::parseUtc),
                 alarms = alarms,

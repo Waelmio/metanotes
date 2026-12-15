@@ -262,7 +262,7 @@ private fun Chip(label: String, icon: Int? = null, on: Boolean = false, dot: Col
 /** Picks a day (all-day, or a time next). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateDialog(start: Long?, onDismiss: () -> Unit, onClear: () -> Unit, onPick: (Long) -> Unit) {
+fun DateDialog(start: Long?, onDismiss: () -> Unit, onClear: () -> Unit, clearText: Int = R.string.quick_add_no_date, onPick: (Long) -> Unit) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = (start ?: LocalDate.now().toEpochDay()) * 86_400_000L,
     )
@@ -273,7 +273,7 @@ fun DateDialog(start: Long?, onDismiss: () -> Unit, onClear: () -> Unit, onPick:
                 Text(stringResource(R.string.ok))
             }
         },
-        dismissButton = { TextButton(onClick = onClear) { Text(stringResource(R.string.quick_add_no_date)) } },
+        dismissButton = { TextButton(onClick = onClear) { Text(stringResource(clearText)) } },
     ) { DatePicker(state) }
 }
 

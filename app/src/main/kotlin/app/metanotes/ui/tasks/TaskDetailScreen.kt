@@ -229,13 +229,14 @@ fun TaskDetailScreen(
                     if (s == null) Text(stringResource(R.string.not_set), color = c.onSurfaceVariant)
                     else Text(DueText.label(s.dayHere(zone).toEpochDay(), s.timeHere(zone)?.let { it.hour * 60 + it.minute }, today, use24h, words), fontWeight = FontWeight.Medium)
                 }
-                Field(stringResource(R.string.field_repeat), onClick = null) {
+                Field(stringResource(R.string.field_repeat), onClick = if (writable) ({ dialog = "repeat" }) else null) {
                     val rule = v.rrule
+                    val allDay = (v.due ?: v.start)?.allDay ?: true
                     if (rule == null) Text(stringResource(R.string.does_not_repeat), color = c.onSurfaceVariant)
                     else Column {
-                        Text(Repeats.describe(rule), fontWeight = FontWeight.Medium)
+                        Text(Repeats.describe(rule, allDay, zone), fontWeight = FontWeight.Medium)
                         Text(
-                            stringResource(if (Repeats.parse(rule) != null) R.string.repeat_moves else R.string.repeat_closes),
+                            stringResource(if (Repeats.parse(rule, allDay, zone) != null) R.string.repeat_moves else R.string.repeat_closes),
                             fontSize = 13.sp, color = c.onSurfaceVariant, lineHeight = 18.sp,
                         )
                     }
@@ -265,6 +266,7 @@ fun TaskDetailScreen(
             if (showLater) LaterSheet(allDayMinute, onPick = { at -> vm.later(at); showLater = false }, onDismiss = { showLater = false })
             when (dialog) {
                 "reminders" -> ReminderSheet(v, allDayMinute, vm, onDismiss = { dialog = null })
+                "repeat" -> RepeatSheet(v, onSave = { vm.setRepeat(it); dialog = null }, onDismiss = { dialog = null })
                 "delete" -> AlertDialog(
                     onDismissRequest = { dialog = null },
                     title = {
@@ -280,7 +282,9 @@ fun TaskDetailScreen(
                     start = (if (dialog == "due") v.due else v.start)?.dayHere(ZoneId.systemDefault())?.toEpochDay(),
                     onDismiss = { dialog = null },
                     onClear = {
+                        val last = if (dialog == "due") v.start == null else v.due == null
                         if (dialog == "due") vm.setDue(null) else vm.setStart(null)
+                        if (last && v.rrule != null) android.widget.Toast.makeText(context, R.string.repeat_removed_too, android.widget.Toast.LENGTH_LONG).show()
                         dialog = null
                     },
                     onPick = { d -> pickedDay = d; dialog = dialog + "-time" },

@@ -155,7 +155,7 @@ class TasksRepository @Inject constructor(
 
     /**
      * Ticks or unticks a task (choice 11 and 16). Ticking a repeating task with a simple rule moves it to its
-     * next date instead; ticking a task also ticks its open subtasks, unless [withSubtasks] is false (the app asks,
+     * next date instead and unticks its subtasks, for the next round; ticking any other task also ticks its open subtasks, unless [withSubtasks] is false (the app asks,
      * see [openSubtasksWhenTicked]); unticking a subtask unticks the tasks above it.
      */
     suspend fun setDone(id: Long, done: Boolean, withSubtasks: Boolean = true) {
@@ -168,14 +168,15 @@ class TasksRepository @Inject constructor(
                 if (next != null) {
                     editInside(id) { ics ->
                         var s = ICalEdit.rrule(ics, next.rrule)
-                        v.due?.let { s = ICalEdit.due(s, it.plusDays(next.days)) }
-                        v.start?.let { s = ICalEdit.start(s, it.plusDays(next.days)) }
+                        v.due?.let { s = ICalEdit.due(s, it.plusDays(next.days, zone.zone())) }
+                        v.start?.let { s = ICalEdit.start(s, it.plusDays(next.days, zone.zone())) }
                         s
                     }
                     tasks.get(id)?.let {
                         // Its reminders up to now are dealt with, also the next date's when that is past too.
                         tasks.update(it.copy(snoozedUntil = null, remindingFor = null, alarmsHandledUntil = maxOf(it.alarmsHandledUntil, now.toEpochMilli())))
                     }
+                    for (sub in allSubtasks(t)) if (sub.done) editInside(sub.id) { ICalEdit.done(it, false, now) }
                 } else {
                     editInside(id) { ICalEdit.done(it, true, now) }
                     if (withSubtasks) for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }
@@ -197,8 +198,8 @@ class TasksRepository @Inject constructor(
     /** Where ticking moves a repeating task with a simple rule to, or null when ticking closes the task. */
     private fun movesTo(v: VTodo): Repeats.Next.Moved? {
         val rule = v.rrule ?: return null
-        val from = (v.due ?: v.start)?.dayHere(zone.zone()) ?: return null
-        return Repeats.next(rule, from) as? Repeats.Next.Moved
+        val date = v.due ?: v.start ?: return null
+        return Repeats.next(rule, date.dayHere(zone.zone()), date.allDay, zone.zone()) as? Repeats.Next.Moved
     }
 
     /**

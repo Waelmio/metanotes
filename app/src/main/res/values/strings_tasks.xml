@@ -136,6 +136,48 @@
     <string name="reminder_needs_date">None</string>
     <string name="does_not_repeat">Does not repeat</string>
     <string name="repeat_closes">Ticking it closes the task, as this rule is too complex to move it on.</string>
+    <string name="repeat_daily">Every day</string>
+    <string name="repeat_weekly">Every week</string>
+    <string name="repeat_monthly">Every month</string>
+    <string name="repeat_yearly">Every year</string>
+    <string name="repeat_every">Every</string>
+    <plurals name="repeat_unit_days">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <plurals name="repeat_unit_weeks">
+        <item quantity="one">week, on</item>
+        <item quantity="other">weeks, on</item>
+    </plurals>
+    <plurals name="repeat_unit_months">
+        <item quantity="one">month</item>
+        <item quantity="other">months</item>
+    </plurals>
+    <plurals name="repeat_unit_years">
+        <item quantity="one">year</item>
+        <item quantity="other">years</item>
+    </plurals>
+    <string name="repeat_interval_less">Shorter interval</string>
+    <string name="repeat_interval_more">Longer interval</string>
+    <string name="repeat_ends">Ends</string>
+    <string name="repeat_never">Never</string>
+    <string name="repeat_on_date">On a date</string>
+    <string name="repeat_after">After</string>
+    <string name="repeat_until">Until</string>
+    <plurals name="repeat_times">
+        <item quantity="one">time</item>
+        <item quantity="other">times</item>
+    </plurals>
+    <string name="repeat_count_less">Fewer times</string>
+    <string name="repeat_count_more">More times</string>
+    <string name="repeat_sets_due">This sets the due date: %s.</string>
+    <string name="repeat_moves_due">The due date moves to the next chosen day: %1$s → %2$s.</string>
+    <string name="repeat_moves_start">The start date moves to the next chosen day: %1$s → %2$s.</string>
+    <string name="repeat_then">Dates: %s</string>
+    <string name="repeat_only">Only %s.</string>
+    <string name="repeat_replaces">This task has a rule from another app that is too complex to change here. It stays as it is until you choose another one, which replaces it.</string>
+    <string name="repeat_replace">Replace the rule</string>
+    <string name="repeat_removed_too">The repeat was removed too, as it needs a date.</string>
     <string name="repeat_moves">Ticking it moves it to the next time.</string>
     <string name="add_tag">+ Add</string>
     <string name="add_tag_title">Add a tag</string>

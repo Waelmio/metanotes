@@ -67,10 +67,19 @@ sealed interface TaskTime {
         }
     }
 
-    /** Moved by [days] whole days (repeats), keeping the clock time and the zone. */
-    fun plusDays(days: Long): TaskTime = when (this) {
+    /**
+     * Moved by [days] whole days (repeats), keeping the clock time and the zone. A time in UTC (how this app writes
+     * them) keeps its clock time in [phoneZone]: 18:00 stays 18:00 when the summer time begins or ends between.
+     */
+    fun plusDays(days: Long, phoneZone: ZoneId): TaskTime = when (this) {
         is Day -> Day(date.plusDays(days))
-        is At -> At(local.plusDays(days), zone)
+        is At -> when (zone) {
+            Zone.Utc -> At(
+                instant(phoneZone).atZone(phoneZone).toLocalDateTime().plusDays(days).atZone(phoneZone).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime(),
+                zone,
+            )
+            else -> At(local.plusDays(days), zone)
+        }
     }
 
     companion object {

@@ -3,6 +3,7 @@ package app.metanotes.ui.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskMerge
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
@@ -164,8 +165,12 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     fun setDone(done: Boolean) = ticks.setDone(taskId, done)
     fun setSubDone(id: Long, done: Boolean) = ticks.setDone(id, done)
-    fun setDue(t: TaskTime?) = change { ICalEdit.due(it, t) }
-    fun setStart(t: TaskTime?) = change { ICalEdit.start(it, t) }
+    // Without any date the repeat goes too (the page says so).
+    fun setDue(t: TaskTime?) = change { Repeats.dateChanged(ICalEdit.due(it, t)) }
+    fun setStart(t: TaskTime?) = change { Repeats.dateChanged(ICalEdit.start(it, t)) }
+
+    /** The repeat sheet's choice; null: it no longer repeats. Sets or moves the due date when the rule needs it. */
+    fun setRepeat(r: Repeats.Rule?) = change { Repeats.set(it, r, LocalDate.now()) }
     fun setPriority(p: Int) = change { ICalEdit.priority(it, p) }
     fun setTags(tags: List<String>) = change { ICalEdit.categories(it, tags) }
 

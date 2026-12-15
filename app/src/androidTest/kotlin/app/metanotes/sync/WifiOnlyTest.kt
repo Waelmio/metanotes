@@ -75,11 +75,12 @@ class WifiOnlyTest {
         settings = AppSettings(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "s.preferences_pb") })
         settings.setSyncWifiOnly(true)
         val clock = Clock { System.currentTimeMillis() }
-        val files = PictureFiles(dir)
+        // A folder of its own: the clean-up deletes every file there it does not know, also the settings.
+        val files = PictureFiles(File(dir, "pictures"))
         val sync = NotesSync(db, { server }, clock, { false }, pictureFiles = files)
-        scheduler = SyncScheduler(context, sync, db, settings, Rule(), scope)
-        repo = NotesRepository(db, clock, syncRequests = scheduler)
         store = PictureStore(db, files, { server }, clock, Rule())
+        scheduler = SyncScheduler(context, sync, db, settings, Rule(), scope, store)
+        repo = NotesRepository(db, clock, syncRequests = scheduler)
         accountId = repo.createServerAccount(
             AccountEntity(type = AccountType.NEXTCLOUD, displayName = "alex@test", serverUrl = "https://test", userName = "alex", apiVersion = "1.4"),
         )!!
@@ -182,5 +183,31 @@ class WifiOnlyTest {
         assertEquals(PictureResult.Missing(MissingReason.WAITS_FOR_WIFI), store.get(id, ".attachments.1/b.png"))
         onWifi.value = true
         assertTrue(store.get(id, ".attachments.1/b.png") is PictureResult.Ready)
+    }
+
+    @Test
+    fun allPicturesComeWithASyncOnlyWhenChosenAndOnWifi() = runBlocking {
+        val bytes = ByteArrayOutputStream().also { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray()
+        for (name in listOf("a.png", "b.png")) server.files[2L to ".attachments.2/$name"] = bytes
+        server.put(2, "Holiday\n\n![](.attachments.2/gone.png)\n\n![](.attachments.2/a.png)\n\n![](https://example.org/x.png)\n\n![](.attachments.2/b.png)", 200)
+        onWifi.value = true
+        scheduler.run(fromWorker = false)
+        assertEquals("off: nothing until a note is opened", 0, db.attachments().all(accountId).size)
+
+        settings.setDownloadAllPictures(true)
+        onWifi.value = false
+        scheduler.run(fromWorker = false, anyNetwork = true) // "Sync once anyway": the notes, not all the pictures
+        assertEquals(0, db.attachments().all(accountId).size)
+
+        onWifi.value = true
+        scheduler.run(fromWorker = false)
+        assertEquals(setOf(".attachments.2/a.png", ".attachments.2/b.png"), db.attachments().all(accountId).map { it.target }.toSet())
+        // Without Wi-Fi the note now shows them; another sync asks for none again, not even the missing one.
+        val calls = server.fileCalls.size
+        scheduler.run(fromWorker = false)
+        assertEquals(calls, server.fileCalls.size)
+        onWifi.value = false
+        val id = db.notes().byRemoteId(accountId, "2")!!.id
+        assertTrue(store.get(id, ".attachments.2/a.png") is PictureResult.Ready)
     }
 }

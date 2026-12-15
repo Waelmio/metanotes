@@ -96,6 +96,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[shrinkKey] = value }
     }
 
+    private val allPicturesKey = booleanPreferencesKey("download_all_pictures")
+
+    /** Settings → Download all pictures: each sync also copies every note's pictures to the phone. Off: each when first shown. */
+    val downloadAllPictures: Flow<Boolean> = store.data.map { it[allPicturesKey] ?: false }
+
+    suspend fun setDownloadAllPictures(value: Boolean) {
+        store.edit { it[allPicturesKey] = value }
+    }
+
     private val taskViewKey = stringPreferencesKey("task_view")
     private val tasksTabKey = booleanPreferencesKey("tasks_tab")
 

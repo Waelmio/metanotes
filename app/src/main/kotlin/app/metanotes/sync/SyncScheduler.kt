@@ -16,6 +16,7 @@ import app.metanotes.data.SyncRequests
 import app.metanotes.data.db.AccountType
 import app.metanotes.data.db.NotesDatabase
 import app.metanotes.di.ApplicationScope
+import app.metanotes.pictures.PictureStore
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -59,6 +60,7 @@ class SyncScheduler @Inject constructor(
     private val settings: AppSettings,
     private val auto: AutoNetwork,
     @param:ApplicationScope private val scope: CoroutineScope,
+    private val pictures: PictureStore,
 ) : SyncRequests {
     private val work: WorkManager get() = WorkManager.getInstance(context)
 
@@ -112,6 +114,10 @@ class SyncScheduler @Inject constructor(
                 val offline = r is SyncResult.Failed && r.reason == SyncFailure.OFFLINE
                 enqueue(ExistingWorkPolicy.KEEP, if (offline) 0 else RETRY_SECONDS)
             }
+        }
+        // After the sync, not in it: many pictures take a while, and changes must not wait for them.
+        if ((r is SyncResult.Done || r == SyncResult.NothingNew) && settings.downloadAllPictures.first()) {
+            db.accounts().current()?.let { pictures.downloadAll(it.id) }
         }
         return r
     }

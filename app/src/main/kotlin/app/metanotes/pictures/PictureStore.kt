@@ -11,8 +11,10 @@ import app.metanotes.data.Clock
 import app.metanotes.data.db.AttachmentEntity
 import app.metanotes.data.db.NotesDatabase
 import app.metanotes.data.db.PictureState
+import app.metanotes.data.db.StoredText
 import app.metanotes.sync.AutoNetwork
 import app.metanotes.sync.BackendProvider
+import app.metanotes.sync.whileAllowed
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -209,6 +211,54 @@ class PictureStore @Inject constructor(
         }.also { downloads.remove("$noteId\n$link") }
     }
 
+    private val downloadingAll = Mutex()
+
+    /** Links [downloadAll] could not get (gone from the server, say): not asked for again until the app restarts or the note changes. */
+    private val gaveUp = ConcurrentHashMap<String, String>()
+
+    /**
+     * "Download all pictures": copies every picture the account's notes show and the phone doesn't have yet. Keeps
+     * to "Only on Wi-Fi", and stops when the connection goes or the phone's storage is nearly full; the next sync
+     * carries on. Returns how many came. A call while another one runs does nothing.
+     */
+    suspend fun downloadAll(accountId: Long): Int {
+        if (!downloadingAll.tryLock()) return 0
+        var got = 0
+        try {
+            auto.whileAllowed { got = downloadMissing(accountId) { got = it } }
+        } finally {
+            downloadingAll.unlock()
+        }
+        return got
+    }
+
+    private suspend fun downloadMissing(accountId: Long, progress: (Int) -> Unit): Int = withContext(Dispatchers.IO) {
+        var got = 0
+        val here = db.attachments().all(accountId).flatMapTo(HashSet()) { listOfNotNull(it.target, it.serverTarget) }
+        for (id in db.attachments().notesWithPictures(accountId)) {
+            val note = db.notes().get(id) ?: continue
+            for (link in PictureLinks.targets(StoredText.decode(note.content)).distinct()) {
+                if (link in here || !PictureLinks.isServerFile(link)) continue
+                val key = "$id\n$link"
+                val version = note.etag.orEmpty()
+                if (gaveUp[key] == version) continue
+                if (files.dir.apply { mkdirs() }.usableSpace < KEEP_FREE) return@withContext got
+                when (val r = get(id, link)) {
+                    is PictureResult.Ready -> {
+                        here += link
+                        progress(++got)
+                    }
+                    is PictureResult.Missing -> when (r.reason) {
+                        MissingReason.OFFLINE, MissingReason.WAITS_FOR_WIFI, MissingReason.NOT_SUPPORTED -> return@withContext got
+                        MissingReason.NO_SERVER -> Unit // the note isn't on the server yet
+                        MissingReason.NOT_ON_SERVER, MissingReason.NOT_A_FILE, MissingReason.FAILED -> gaveUp[key] = version
+                    }
+                }
+            }
+        }
+        got
+    }
+
     /** Waits until pictures may load by themselves (Wi-Fi is back, or "Only on Wi-Fi" was turned off). */
     suspend fun awaitNetwork() {
         auto.allowed.first { it }
@@ -283,5 +333,10 @@ class PictureStore @Inject constructor(
             if (out !== decoded) out.recycle()
             decoded.recycle()
         }
+    }
+
+    private companion object {
+        /** [downloadAll] leaves at least this much of the phone's storage free. */
+        const val KEEP_FREE = 500L * 1024 * 1024
     }
 }

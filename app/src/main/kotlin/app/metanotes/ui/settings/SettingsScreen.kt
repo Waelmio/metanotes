@@ -130,6 +130,7 @@ class SettingsViewModel @Inject constructor(
 
     val interval: StateFlow<SyncInterval> = settings.syncInterval.stateIn(viewModelScope, SharingStarted.Eagerly, SyncInterval.MIN_15)
     val wifiOnly: StateFlow<Boolean> = settings.syncWifiOnly.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val allPictures: StateFlow<Boolean> = settings.downloadAllPictures.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val layout: StateFlow<HomeLayout> = settings.homeLayout.stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout.GRID)
     val symbols: StateFlow<MarkdownSymbols> = settings.markdownSymbols.stateIn(viewModelScope, SharingStarted.Eagerly, MarkdownSymbols.CURRENT_LINE)
     val theme: StateFlow<ThemeChoice> = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeChoice.SYSTEM)
@@ -137,6 +138,11 @@ class SettingsViewModel @Inject constructor(
 
     fun setInterval(v: SyncInterval) = viewModelScope.launch { settings.setSyncInterval(v) }
     fun setWifiOnly(v: Boolean) = viewModelScope.launch { settings.setSyncWifiOnly(v) }
+    /** Switched on, the pictures come with a sync right away (or once there is Wi-Fi). */
+    fun setAllPictures(v: Boolean) = viewModelScope.launch {
+        settings.setDownloadAllPictures(v)
+        if (v) scheduler.requestSoon(0)
+    }
     fun setLayout(v: HomeLayout) = viewModelScope.launch { settings.setHomeLayout(v) }
     fun setSymbols(v: MarkdownSymbols) = viewModelScope.launch { settings.setMarkdownSymbols(v) }
     fun setTheme(v: ThemeChoice) = viewModelScope.launch { settings.setTheme(v) }
@@ -213,6 +219,7 @@ fun SettingsScreen(
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     val interval by vm.interval.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
+    val allPictures by vm.allPictures.collectAsStateWithLifecycle()
     val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     val layout by vm.layout.collectAsStateWithLifecycle()
     val symbols by vm.symbols.collectAsStateWithLifecycle()
@@ -261,6 +268,10 @@ fun SettingsScreen(
                 SettingRow(onClick = { vm.setWifiOnly(!wifiOnly) }, role = Role.Switch) {
                     Label(stringResource(R.string.settings_wifi_only), stringResource(R.string.settings_wifi_only_help), Modifier.weight(1f))
                     Switch(checked = wifiOnly, onCheckedChange = null)
+                }
+                SettingRow(onClick = { vm.setAllPictures(!allPictures) }, role = Role.Switch) {
+                    Label(stringResource(R.string.settings_all_pictures), stringResource(R.string.settings_all_pictures_help), Modifier.weight(1f))
+                    Switch(checked = allPictures, onCheckedChange = null)
                 }
                 SettingRow {
                     Label(

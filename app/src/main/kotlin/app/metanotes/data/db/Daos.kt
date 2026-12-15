@@ -326,6 +326,10 @@ interface AttachmentDao {
     @Query("UPDATE attachments SET target = COALESCE(serverTarget, target), serverTarget = NULL, state = 'PENDING' WHERE accountId = :accountId")
     suspend fun sendAllAgain(accountId: Long)
 
+    /** The notes of the account (not deleted) whose text may show a picture. */
+    @Query("SELECT id FROM notes WHERE accountId = :accountId AND state != 'DELETED' AND instr(content, '![') > 0")
+    suspend fun notesWithPictures(accountId: Long): List<Long>
+
     /** How many notes of the account (not deleted) contain [link] in their text. */
     @Query("SELECT COUNT(*) FROM notes WHERE accountId = :accountId AND state != 'DELETED' AND instr(content, :link) > 0")
     suspend fun notesMentioning(accountId: Long, link: String): Int

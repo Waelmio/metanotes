@@ -244,4 +244,22 @@
         <item quantity="one">%1$d change in it was not sent to the server yet and will be lost.</item>
         <item quantity="other">%1$d changes in it were not sent to the server yet and will be lost.</item>
     </plurals>
+
+    <!-- Move to another list (Phase 4) -->
+    <string name="move_title">Move to another list</string>
+    <plurals name="move_subtasks">
+        <item quantity="one">and its subtask: %2$s</item>
+        <item quantity="other">and its %1$d subtasks: %2$s</item>
+    </plurals>
+    <string name="move_leaves_parent">It is a subtask of “%1$s”, which stays: it becomes a task of its own.</string>
+    <string name="move_no_list">There is no other list that can take tasks.</string>
+    <string name="move_note_server">The tasks keep their dates, reminders and all other fields. They are copied to the new list first and removed from the old one only after the copy is confirmed by the server.</string>
+    <string name="move_note_phone">The tasks keep their dates, reminders and all other fields.</string>
+    <plurals name="move_button">
+        <item quantity="one">Move task</item>
+        <item quantity="other">Move %1$d tasks</item>
+    </plurals>
+    <string name="move_not_possible">This task can’t be moved: one of the two lists is read-only or was removed.</string>
+    <string name="move_in_conflict">This task or a subtask has two versions. Choose one first, then move it.</string>
+    <string name="move_already_there">That list already has this task.</string>
 </resources>

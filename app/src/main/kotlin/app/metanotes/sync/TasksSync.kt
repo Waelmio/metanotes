@@ -12,6 +12,7 @@ import app.metanotes.backend.tasks.TaskUpdateResult
 import app.metanotes.backend.tasks.TasksBackend
 import app.metanotes.data.Clock
 import app.metanotes.data.TaskDeleteHolds
+import app.metanotes.data.TaskMoves
 import app.metanotes.data.TimeZoneSource
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
@@ -118,6 +119,8 @@ class TasksSync @Inject constructor(
             issues.tasksAvailable(accountId)
             sendDeletions()
             sendChanges()
+            // Moved tasks are in their new list now: the copies in the old ones can go.
+            if (waitingCopies.isNotEmpty()) sendDeletions(only = waitingCopies.toSet())
             for (list in lists.all(accountId)) {
                 val href = list.href ?: continue
                 try {
@@ -150,6 +153,11 @@ class TasksSync @Inject constructor(
 
         private suspend fun listRemoved(l: TaskListEntity) {
             val kept = db.withTransaction {
+                // Moved here but not sent yet: back to the list they came from, which still has them.
+                for (t in tasks.inList(l.id)) if (t.state == TaskState.NEW) {
+                    tasks.leftBehind(t.id).firstOrNull { lists.get(it.listId)?.href != null && it.listId != l.id }
+                        ?.let { TaskMoves.goBack(tasks, t, it, zone.zone()) }
+                }
                 val inList = tasks.inList(l.id)
                 val keep = inList.filter { it.state == TaskState.NEW || it.state == TaskState.DIRTY || it.conflictIcs != null }
                 if (keep.isEmpty()) {
@@ -175,46 +183,84 @@ class TasksSync @Inject constructor(
 
         // ---- 2. deletions ----
 
-        private suspend fun sendDeletions() {
+        /** Copies left in old lists whose moved task isn't on the server yet. */
+        private val waitingCopies = mutableSetOf<Long>()
+
+        private suspend fun sendDeletions(only: Set<Long>? = null) {
             db.withTransaction { for (id in tasks.deletedUnsent(accountId)) if (!holds.isHeld(id)) tasks.delete(id) }
             for (id in tasks.toDelete(accountId)) {
+                if (only != null && id !in only) continue
                 if (holds.isHeld(id)) continue // "Task deleted · Undo" is still offered
                 val row = tasks.get(id) ?: continue
                 val href = row.href ?: continue
+                if (row.movedToId != null && !copyIsSafe(row.movedToId)) { waitingCopies += id; continue }
+                // A task still shown lives at this address (moved away and back): nothing to delete.
+                if (tasks.liveAt(accountId, href) != null) { tasks.delete(id); continue }
                 val result = try {
-                    backend.delete(href, row.etag)
+                    backend.delete(href, row.etag ?: versionToDelete(row, href))
                 } catch (e: BackendException) {
                     if (stopsTheRun(e)) throw e
                     if (e is BackendException.NotWritable) {
-                        bringBack(row, SyncIssueKind.REFUSED, "Read-only on the server, so it can't be deleted")
+                        bringBack(
+                            row, SyncIssueKind.REFUSED,
+                            if (row.movedToId != null) "Moved to another list, but this one is read-only on the server, so it is now in both"
+                            else "Read-only on the server, so it can't be deleted",
+                        )
                     } else failed(row, e)
                     continue
                 }
                 when (result) {
                     TaskDeleteResult.Deleted, TaskDeleteResult.Gone -> {
-                        tasks.delete(id)
+                        db.withTransaction {
+                            tasks.delete(id)
+                            // Moved back to this copy just while it was being deleted: made again there.
+                            tasks.liveAt(accountId, href)?.let {
+                                tasks.update(it.copy(href = null, etag = null, baseIcs = null, state = TaskState.NEW))
+                                sendAgain = true
+                            }
+                        }
                         changed++
                     }
-                    TaskDeleteResult.Changed -> bringBack(row, SyncIssueKind.NOT_DELETED, "Changed on the server after it was deleted here, so it was kept")
+                    TaskDeleteResult.Changed -> bringBack(
+                        row, SyncIssueKind.NOT_DELETED,
+                        if (row.movedToId != null) "Changed on the server while it was moved to another list, so it is now in both"
+                        else "Changed on the server after it was deleted here, so it was kept",
+                    )
                 }
             }
+        }
+
+        /** The server gave no version when it stored the task: today's one if the text is still ours, else one that can't match. */
+        private suspend fun versionToDelete(row: TaskEntity, href: String): String {
+            val there = lists.get(row.listId)?.href?.let { fetchOne(it, href) }
+            return if (there?.etag != null && sameText(there.ics, row.baseIcs ?: row.ics)) there.etag!! else "\"changed-since\""
+        }
+
+        /** The moved task is on the server in its new list (or in a list on this phone, or deleted since): its old copy can go. */
+        private suspend fun copyIsSafe(movedId: Long): Boolean {
+            val m = tasks.get(movedId) ?: return true
+            return m.href != null || lists.get(m.listId)?.href == null
         }
 
         /** A deletion the server refused: the task comes back with the server's version. */
         private suspend fun bringBack(row: TaskEntity, kind: SyncIssueKind, message: String) {
             val list = lists.get(row.listId)?.href ?: return
             val server = fetchOne(list, row.href!!)
+            var back = false
             db.withTransaction {
+                // Gone meanwhile here too (its list was deleted, or the task moved back to this copy).
+                if (tasks.get(row.id)?.state != TaskState.DELETED) return@withTransaction
                 if (server == null) {
                     tasks.delete(row.id)
                 } else {
+                    back = true
                     val f = TaskFields.of(server.ics, zone.zone())
-                    val n = row.copy(ics = server.ics, etag = server.etag, baseIcs = null, state = TaskState.SYNCED, modified = clock.now(), alarmsHandledUntil = clock.now())
+                    val n = row.copy(movedToId = null, ics = server.ics, etag = server.etag, baseIcs = null, state = TaskState.SYNCED, modified = clock.now(), alarmsHandledUntil = clock.now())
                     tasks.update(if (f != null) n.with(f) else n)
                 }
             }
             changed++
-            if (server != null) issues.reportTask(accountId, row.id, kind, message)
+            if (back) issues.reportTask(accountId, row.id, kind, message)
         }
 
         // ---- 3. changes ----
@@ -255,7 +301,18 @@ class TasksSync @Inject constructor(
                     val there = fetchOne(listHref, r.href)
                     val thereUid = there?.let { TaskFields.of(it.ics, zone.zone())?.uid }
                     if (there != null && thereUid == row.uid) {
+                        val moved = tasks.leftBehind(row.id).firstOrNull()
                         adopt(row, there)
+                        // A moved task found there already with another text: merged from the version it had before the
+                        // move, so a change made there is not overwritten.
+                        if (moved != null) {
+                            val cur = tasks.get(row.id)
+                            if (cur != null && cur.state == TaskState.DIRTY && cur.href == there.href) {
+                                val from = cur.copy(baseIcs = moved.baseIcs ?: moved.ics)
+                                tasks.update(from)
+                                return resolve(from, listHref)
+                            }
+                        }
                         return true
                     }
                     when (val again = backend.create(listHref, UUID.randomUUID().toString() + ".ics", text)) {
@@ -273,6 +330,7 @@ class TasksSync @Inject constructor(
         /** The server has this task already (our own earlier create): link to it; the phone's changes are sent on top. */
         private suspend fun adopt(row: TaskEntity, server: RemoteTask) = db.withTransaction {
             val cur = tasks.get(row.id) ?: return@withTransaction
+            if (cur.listId != row.listId) return@withTransaction // moved on meanwhile: the next reading shows this copy
             val same = sameText(server.ics, cur.ics)
             val state = when {
                 cur.state == TaskState.DELETED -> TaskState.DELETED
@@ -286,6 +344,14 @@ class TasksSync @Inject constructor(
         private suspend fun stored(sent: TaskEntity, href: String, etag: String?) {
             db.withTransaction {
                 val cur = tasks.get(sent.id) ?: return@withTransaction
+                if (cur.listId != sent.listId) {
+                    // Moved to another list while it was being sent: what was just written is the copy left behind.
+                    val old = tasks.leftBehind(sent.id).firstOrNull { it.href == href }
+                    if (old == null) tasks.insert(TaskMoves.leftBehind(sent.copy(href = href, etag = etag, baseIcs = null)))
+                    else tasks.update(old.copy(etag = etag, baseIcs = if (sameText(old.ics, sent.ics)) null else sent.ics))
+                    sendAgain = true
+                    return@withTransaction
+                }
                 val n = when {
                     cur.state == TaskState.DELETED -> cur.copy(href = href, etag = etag).also { sendAgain = true }
                     cur.editCounter != sent.editCounter -> cur.copy(href = href, etag = etag, baseIcs = sent.ics, state = TaskState.DIRTY).also { sendAgain = true }
@@ -330,6 +396,21 @@ class TasksSync @Inject constructor(
 
         /** 403 on a write: the list is read-only. The server's version stays, the phone's is kept with the task (choice 21). */
         private suspend fun refused(row: TaskEntity, listHref: String) {
+            // A moved task the new list refuses stays in its old list, which still has it.
+            if (row.state == TaskState.NEW) {
+                val back = db.withTransaction {
+                    val cur = tasks.get(row.id)?.takeIf { it.listId == row.listId && it.href == null } ?: return@withTransaction false
+                    val old = tasks.leftBehind(row.id).firstOrNull { lists.get(it.listId)?.href != null } ?: return@withTransaction false
+                    TaskMoves.goBack(tasks, cur, old, zone.zone())
+                    true
+                }
+                if (back) {
+                    sendAgain = true
+                    changed++
+                    issues.reportTask(accountId, row.id, SyncIssueKind.REFUSED, "The new list is read-only on the server, so the task stays in its old list")
+                    return
+                }
+            }
             val server = row.href?.let { fetchOne(listHref, it) }
             val serverIcs = server?.ics ?: row.baseIcs
             if (row.state == TaskState.NEW || serverIcs == null) {
@@ -339,6 +420,7 @@ class TasksSync @Inject constructor(
             }
             db.withTransaction {
                 val cur = tasks.get(row.id) ?: return@withTransaction
+                if (cur.listId != row.listId) return@withTransaction // moved meanwhile: its new list is asked next
                 val f = TaskFields.of(serverIcs, zone.zone())
                 val n = cur.copy(
                     ics = serverIcs,

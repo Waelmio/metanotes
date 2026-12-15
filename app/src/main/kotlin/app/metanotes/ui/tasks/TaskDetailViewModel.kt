@@ -27,10 +27,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -170,6 +172,29 @@ class TaskDetailViewModel @AssistedInject constructor(
         if (title.isBlank()) return
         appScope.launch { repo.add(t.listId, title, parentUid = t.uid) }
     }
+
+    /** What the Move sheet shows: the task, its subtasks and the lists it can go to. */
+    suspend fun moveOffer(): MoveOffer? {
+        val t = repo.task(taskId) ?: return null
+        val lists = TaskViews.sortLists(repo.lists(t.accountId).first())
+        val rows = repo.rows(t.accountId).first()
+        val default = TaskViews.defaultList(lists, settings.defaultTaskList.first())
+        return MoveOffer(
+            title = pending.first ?: t.summary,
+            subtasks = repo.subtasksOf(taskId).map { it.summary },
+            parentTitle = t.parentUid?.let { p -> rows.firstOrNull { it.listId == t.listId && it.uid == p }?.summary },
+            // Lists kept after their removal on the server are only for emptying.
+            targets = lists.filter { it.id != t.listId && it.writable && it.keptFrom == null }
+                .map { l -> MoveTarget(l, rows.count { it.listId == l.id && !it.done }, l.id == default?.id) },
+            server = lists.any { it.href != null },
+        )
+    }
+
+    /** Moves the task and its subtasks; typing not saved yet goes first. Finishes even if the page closes. */
+    suspend fun move(toListId: Long): app.metanotes.data.MoveResult = appScope.async {
+        save()
+        repo.move(taskId, toListId)
+    }.await()
 
     suspend fun subtaskCount(): Int = repo.subtaskCount(taskId)
 

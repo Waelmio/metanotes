@@ -128,6 +128,10 @@ object TaskViews {
             .sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
             .take(n).map { it.value.first() }
 
+    /** The default list: the one chosen, else the first that can take tasks (lists kept from the server last). [lists] sorted. */
+    fun defaultList(lists: List<TaskListEntity>, chosen: Long?): TaskListEntity? =
+        lists.firstOrNull { it.id == chosen && it.writable } ?: lists.firstOrNull { it.writable && it.keptFrom == null } ?: lists.firstOrNull { it.writable }
+
     /** The lists in the order of the chips: the server's order, then name; lists kept on this phone last. */
     fun sortLists(lists: List<TaskListEntity>): List<TaskListEntity> =
         lists.sortedWith(compareBy<TaskListEntity>({ it.keptFrom != null }, { it.serverOrder ?: Int.MAX_VALUE }, { it.name.lowercase() }, { it.id }))

@@ -88,7 +88,7 @@ class TasksRepository @Inject constructor(
     }
 
     /** How many tasks have changes the server hasn't had (Settings warns before turning tasks off). */
-    suspend fun unsentCount(accountId: Long): Int = tasks.toSend(accountId).size + tasks.toDelete(accountId).size
+    suspend fun unsentCount(accountId: Long): Int = tasks.unsentCount(accountId)
 
     /**
      * Adds a task to [listId] and returns its id; null if the list is read-only or gone. [due] in the form to
@@ -215,6 +215,47 @@ class TasksRepository @Inject constructor(
         val now = clock.now()
         for (x in all) tasks.update(x.copy(state = TaskState.DELETED, modified = now))
         all.map { it.id }
+    }
+
+    /** What a move of this task takes along: its subtasks at any depth, not deleted. */
+    suspend fun subtasksOf(id: Long): List<TaskEntity> = tasks.get(id)?.let { allSubtasks(it) }.orEmpty()
+
+    /**
+     * Moves a task with its subtasks to another list (see [TaskMoves]). Every field and the UIDs stay; a subtask
+     * moved without its parent becomes a task of its own, since the link only works inside one list.
+     */
+    suspend fun move(id: Long, toListId: Long): MoveResult {
+        var server = false
+        val result = db.withTransaction {
+            val t = tasks.get(id)?.takeIf { it.state != TaskState.DELETED } ?: return@withTransaction MoveResult.NotPossible
+            val from = lists.get(t.listId) ?: return@withTransaction MoveResult.NotPossible
+            val to = lists.get(toListId) ?: return@withTransaction MoveResult.NotPossible
+            if (from.id == to.id || from.accountId != to.accountId || !from.writable || !to.writable) return@withTransaction MoveResult.NotPossible
+            val all = listOf(t) + allSubtasks(t)
+            if (all.any { it.conflictIcs != null }) return@withTransaction MoveResult.InConflict
+            if (all.any { x -> tasks.byUid(to.id, x.uid)?.let { it.state != TaskState.DELETED || it.movedToId != x.id } == true }) {
+                return@withTransaction MoveResult.AlreadyThere
+            }
+            val now = clock.now()
+            server = from.href != null || to.href != null
+            for (x in all) {
+                // Moved back before the old copy was removed: it is simply that copy again.
+                val old = tasks.leftBehind(x.id).firstOrNull { it.listId == to.id }
+                var n = x.copy(
+                    listId = to.id, href = null, etag = null, baseIcs = null, modified = now, editCounter = x.editCounter + 1,
+                    state = if (to.href == null) TaskState.SYNCED else TaskState.NEW,
+                )
+                if (x.id == t.id && x.parentUid != null) {
+                    val text = ICalEdit.touch(ICalEdit.parent(x.ics, null), Instant.ofEpochMilli(now))
+                    TaskFields.of(text, zone.zone())?.let { n = n.copy(ics = text).with(it) }
+                }
+                if (x.href != null) tasks.insert(TaskMoves.leftBehind(x, n.editCounter))
+                if (old != null) TaskMoves.goBack(tasks, n, old, zone.zone()) else tasks.update(n)
+            }
+            MoveResult.Moved(all.size)
+        }
+        if (result is MoveResult.Moved && server) syncRequests.changed()
+        return result
     }
 
     /** "Undo": the tasks come back as they were (changed ones still to be sent). */

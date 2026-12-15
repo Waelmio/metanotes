@@ -88,8 +88,7 @@ class TasksViewModel @Inject constructor(
             todayFlow(),
         ) { lists, rows, (view, shownId, defaultId), today ->
             val sorted = TaskViews.sortLists(lists)
-            val firstWritable = sorted.firstOrNull { it.writable && it.keptFrom == null } ?: sorted.firstOrNull { it.writable }
-            val default = sorted.firstOrNull { it.id == defaultId && it.writable } ?: firstWritable
+            val default = TaskViews.defaultList(sorted, defaultId)
             val shown = sorted.firstOrNull { it.id == shownId } ?: default ?: sorted.firstOrNull()
             TasksUi(a, sorted, rows, view, shown, default, today, loaded = true)
         }

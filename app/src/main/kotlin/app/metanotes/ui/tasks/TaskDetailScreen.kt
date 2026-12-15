@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -104,6 +105,8 @@ fun TaskDetailScreen(
     var pickedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     // Opened from a reminder's "Later…": the sheet is up first.
     var showLater by rememberSaveable { mutableStateOf(later) }
+    var move by remember { mutableStateOf<MoveOffer?>(null) }
+    val context = LocalContext.current
     val allDayMinute by vm.allDayMinute.collectAsStateWithLifecycle()
 
     Surface(Modifier.fillMaxSize(), color = c.background) {
@@ -113,18 +116,24 @@ fun TaskDetailScreen(
             val list = ui.list
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
-                if (list != null) {
-                    // Moving to another list comes in Phase 4 (mockup MoveTask); for now the chip only names the list.
-                    Row(
-                        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(Modifier.size(8.dp).background(listColor(list), CircleShape))
-                        Text(listName(list), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Box(Modifier.weight(1f)) {
+                    if (list != null) {
+                        // The chip opens "Move to another list" (mockup MoveTask).
+                        val canMove = ui.writable && !ui.gone && t != null
+                        val moveLabel = stringResource(R.string.move_title)
+                        Row(
+                            Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
+                                .then(if (canMove) Modifier.clickable(onClickLabel = moveLabel, role = Role.Button) { scope.launch { move = vm.moveOffer() } } else Modifier)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(8.dp).background(listColor(list), CircleShape))
+                            Text(listName(list), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (canMove) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 if (t != null && !ui.gone && ui.writable) {
                     IconButton(onClick = {
                         scope.launch {
@@ -235,6 +244,24 @@ fun TaskDetailScreen(
                 Footer(v)
             }
 
+            move?.let { offer ->
+                MoveSheet(
+                    offer,
+                    onMove = { to ->
+                        move = null
+                        scope.launch {
+                            val problem = when (vm.move(to)) {
+                                is app.metanotes.data.MoveResult.Moved -> null
+                                app.metanotes.data.MoveResult.NotPossible -> R.string.move_not_possible
+                                app.metanotes.data.MoveResult.InConflict -> R.string.move_in_conflict
+                                app.metanotes.data.MoveResult.AlreadyThere -> R.string.move_already_there
+                            }
+                            if (problem != null) android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onDismiss = { move = null },
+                )
+            }
             if (showLater) LaterSheet(allDayMinute, onPick = { at -> vm.later(at); showLater = false }, onDismiss = { showLater = false })
             when (dialog) {
                 "reminders" -> ReminderSheet(v, allDayMinute, vm, onDismiss = { dialog = null })

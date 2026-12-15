@@ -273,7 +273,7 @@ data class TaskEntity(
     val snoozedUntil: Long? = null,
     /**
      * For the hidden record of a task moved to another list (state DELETED, the old list and address): the moved
-     * task's id. Its deletion is sent only once the moved copy is on the server (Phase 4, choice 7).
+     * task's id. Its deletion is sent only once the moved copy is on the server (Phase 4, choice 8).
      */
     val movedToId: Long? = null,
     /** CREATED, for "My order" when the task has no X-APPLE-SORT-ORDER (milliseconds). */

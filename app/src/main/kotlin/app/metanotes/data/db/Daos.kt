@@ -439,7 +439,8 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE accountId = :accountId AND href = :href LIMIT 1")
     suspend fun byHref(accountId: Long, href: String): TaskEntity?
 
-    @Query("SELECT * FROM tasks WHERE listId = :listId AND uid = :uid ORDER BY id LIMIT 1")
+    /** A task by its UID; one still shown before a deleted one. */
+    @Query("SELECT * FROM tasks WHERE listId = :listId AND uid = :uid ORDER BY state = 'DELETED', id LIMIT 1")
     suspend fun byUid(listId: Long, uid: String): TaskEntity?
 
     @Query("SELECT * FROM tasks WHERE listId = :listId")
@@ -463,6 +464,21 @@ interface TaskDao {
     @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state = 'DELETED' AND href IS NOT NULL ORDER BY id")
     suspend fun toDelete(accountId: Long): List<Long>
 
+    /** The copies a moved task left in its old lists, not removed there yet (newest first). */
+    @Query("SELECT * FROM tasks WHERE movedToId = :id AND state = 'DELETED' ORDER BY id DESC")
+    suspend fun leftBehind(id: Long): List<TaskEntity>
+
+    /** Is a task still shown linked to this address? Then it must never be deleted there. */
+    @Query("SELECT * FROM tasks WHERE accountId = :accountId AND href = :href AND state != 'DELETED' LIMIT 1")
+    suspend fun liveAt(accountId: Long, href: String): TaskEntity?
+
+    /** Tasks with changes not sent (a moved task and the copy it left count once). */
+    @Query(
+        """SELECT COUNT(DISTINCT COALESCE(movedToId, id)) FROM tasks
+           WHERE accountId = :accountId AND (state IN ('NEW', 'DIRTY') OR (state = 'DELETED' AND href IS NOT NULL))""",
+    )
+    suspend fun unsentCount(accountId: Long): Int
+
     /** Open and done tasks per list, for Manage lists ("9 open · 5 done"). */
     @Query(
         """SELECT listId, SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done
@@ -470,8 +486,8 @@ interface TaskDao {
     )
     fun observeListCounts(accountId: Long): Flow<List<TaskListCount>>
 
-    /** Changes in a list not sent yet (new, changed, deleted, or kept from a conflict). */
-    @Query("SELECT COUNT(*) FROM tasks WHERE listId = :listId AND (state != 'SYNCED' OR conflictIcs IS NOT NULL)")
+    /** Changes in a list not sent yet (new, changed, deleted, or kept from a conflict; not what moved to another list). */
+    @Query("SELECT COUNT(*) FROM tasks WHERE listId = :listId AND movedToId IS NULL AND (state != 'SYNCED' OR conflictIcs IS NOT NULL)")
     suspend fun unsentInList(listId: Long): Int
 
     /** Tasks deleted here that never reached the server. */
@@ -481,6 +497,7 @@ interface TaskDao {
     @Query(
         """SELECT t.id, t.summary, t.state FROM tasks t JOIN task_lists l ON l.id = t.listId
            WHERE t.accountId = :accountId AND l.href IS NOT NULL AND (t.state IN ('NEW', 'DIRTY') OR (t.state = 'DELETED' AND t.href IS NOT NULL))
+           AND NOT EXISTS (SELECT 1 FROM tasks m WHERE m.id = t.movedToId AND m.state IN ('NEW', 'DIRTY'))
            ORDER BY t.modified DESC, t.id DESC""",
     )
     fun observeWaiting(accountId: Long): Flow<List<WaitingTask>>

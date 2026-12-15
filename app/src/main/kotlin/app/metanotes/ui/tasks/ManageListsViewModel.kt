@@ -52,9 +52,7 @@ class ManageListsViewModel @Inject constructor(
         if (a == null) flowOf(ManageListsUi(loaded = true))
         else combine(tasks.lists(a.id), repo.counts(a.id), settings.defaultTaskList) { lists, counts, defaultId ->
             val sorted = TaskViews.sortLists(lists)
-            val writable = sorted.filter { it.writable }
-            val default = writable.firstOrNull { it.id == defaultId }?.id
-                ?: (writable.firstOrNull { it.keptFrom == null } ?: writable.firstOrNull())?.id
+            val default = TaskViews.defaultList(sorted, defaultId)?.id
             ManageListsUi(a, sorted, counts.associateBy { it.listId }, default, loaded = true)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ManageListsUi())

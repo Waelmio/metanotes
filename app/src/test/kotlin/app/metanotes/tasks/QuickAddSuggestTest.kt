@@ -41,7 +41,7 @@ class QuickAddSuggestTest {
 
     @Test fun days() {
         assertEquals(
-            listOf("", "@today", "@tonight", "@tomorrow", "@wednesday", "@thursday", "@friday", "@saturday"),
+            listOf("", "@today", "@tonight", "@tomorrow", "@wednesday", "@thursday", "@friday", "@saturday", "@sunday", "@monday", "@next week", "@every"),
             words("Clean @|"),
         )
         assertEquals(Kind.PICK_DATE, s("Clean @|").first().kind)
@@ -54,6 +54,14 @@ class QuickAddSuggestTest {
         assertTrue("@tonight" !in words("Clean @|", now.withHour(19)))
         for (none in listOf("Meet @An|", "bob@s|", "Clean @saturday|", "Clean @sat |", "Clean @7|", "Clean @15|", "Clean @tonight at 7|", "Apples @ |", "Clean saturday|", "Clean @sat and @m|", "Clean| @sat"))
             assertTrue(none, words(none).isEmpty())
+    }
+
+    @Test fun repeats() {
+        assertEquals(listOf("@every day", "@every week", "@every weekday"), words("Clean @every |").take(3))
+        assertEquals(words("Clean @every |"), words("Clean @ev|"))
+        assertEquals(listOf("@every friday"), words("Clean @every f|"))
+        assertEquals("Clean @every |", accept("Clean @|", words("Clean @|").indexOf("@every")))
+        assertTrue(words("Clean @every friday|").isEmpty())
     }
 
     @Test fun priorities() {
@@ -81,8 +89,8 @@ class QuickAddSuggestTest {
 
     /** Whatever is chosen, the reader then finds exactly that. */
     @Test fun whatIsChosenIsWhatIsRead() {
-        for (line in listOf("Clean @|", "Clean @t|", "Clean @next |", "Clean #|", "Clean #w|", "Clean !|")) for (x in s(line)) {
-            if (x.kind == Kind.PICK_DATE) continue
+        for (line in listOf("Clean @|", "Clean @t|", "Clean @next |", "Clean @every |", "Clean #|", "Clean #w|", "Clean !|")) for (x in s(line)) {
+            if (x.kind == Kind.PICK_DATE || x.insert == "@every") continue
             val r = QuickAddParser.parse(QuickAddSuggest.accept(line.replace("|", ""), x).text, now, tags)
             assertEquals(x.insert, "Clean", r.title)
             when (x.kind) {

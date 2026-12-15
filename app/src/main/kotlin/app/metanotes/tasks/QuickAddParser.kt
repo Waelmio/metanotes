@@ -1,5 +1,6 @@
 package app.metanotes.tasks
 
+import app.metanotes.backend.ical.Repeats
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -7,7 +8,8 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Reads the quick add line, in English words: a due day and time after an @ ("@sat 6pm"), #tags and ! priorities.
+ * Reads the quick add line, in English words: a due day and time after an @ ("@sat 6pm"), or a repeat ("@every
+ * monday 9:00"), #tags and ! priorities.
  * What is recognised is left out of the title and reported as [Part]s so the sheet can mark it.
  *
  * A date without an @ stays in the title; it is only reported as an [Offer]. Hours are 24-hour: 7 is 07:00, and
@@ -20,7 +22,7 @@ object QuickAddParser {
     data class Part(val start: Int, val end: Int, val kind: Kind)
 
     /** A date typed without an @: what it would set, and the [line] that sets it. */
-    data class Offer(val date: LocalDate, val time: LocalTime?, val line: String)
+    data class Offer(val date: LocalDate, val time: LocalTime?, val line: String, val repeat: Repeats.Rule? = null)
 
     data class Result(
         /** Empty while the line has only dates, tags or a priority. */
@@ -32,6 +34,10 @@ object QuickAddParser {
         val priority: Int,
         val parts: List<Part>,
         val offer: Offer? = null,
+        /** How the task repeats; [date] is then the first time. */
+        val repeat: Repeats.Rule? = null,
+        /** The words of [repeat], as typed. */
+        val repeatWords: String? = null,
     ) {
         val datePart: Part? get() = parts.firstOrNull { it.kind == Kind.DATE }
     }
@@ -75,6 +81,35 @@ object QuickAddParser {
     private val shortDays: List<Form<LocalDate>> = listOf(
         Form("""(\d{1,3})\s+(days?|weeks?)""") { g, today -> later(today, g[1].toInt(), g[2]) },
     )
+
+    private const val ANY_DAY = "(?:$WEEKDAYS|sat|sun)"
+
+    private val repeats: List<Form<Repeats.Rule>> = listOf(
+        Form("""every\s+(?:(\d{1,2}|other)\s+)?(day|week|month|year)s?""") { g, _ -> rule(g[2], every(g[1])) },
+        Form("""every\s+(weekday|weekend)s?""") { g, _ ->
+            val ends = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+            Repeats.Rule("WEEKLY", days = if (g[1].equals("weekend", true)) ends else DayOfWeek.entries - ends.toSet())
+        },
+        Form("""every\s+(?:(other)\s+)?($ANY_DAY(?:(?:\s*,\s*|\s*&\s*|\s+)(?:and\s+)?$ANY_DAY)*)""") { g, _ ->
+            val days = Regex("""\p{L}+""").findAll(g[2]).mapNotNull { weekdayOf(it.value) }.distinct().sorted().toList()
+            every(g[1])?.let { Repeats.Rule("WEEKLY", it, days = days) }
+        },
+    )
+
+    /** Only after an @: "Weekly report" is a title. */
+    private val shortRepeats: List<Form<Repeats.Rule>> = listOf(
+        Form("(daily|weekly|monthly|yearly)") { g, _ -> rule(if (g[1].equals("daily", true)) "day" else g[1].dropLast(2), 1) },
+    )
+
+    private fun every(n: String): Int? = when {
+        n.isEmpty() -> 1
+        n.equals("other", true) -> 2
+        else -> n.toInt().takeIf { it > 0 }
+    }
+
+    private fun rule(unit: String, interval: Int?): Repeats.Rule? = interval?.let {
+        Repeats.Rule(when (unit.lowercase()) { "day" -> "DAILY"; "week" -> "WEEKLY"; "month" -> "MONTHLY"; else -> "YEARLY" }, it)
+    }
 
     private val amPm = Form("""(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)""") { g, _ ->
         g[1].toInt().takeIf { it in 1..12 }?.let { h -> clockTime(h % 12 + if (g[3].equals("pm", true)) 12 else 0, g[2]) }
@@ -123,6 +158,7 @@ object QuickAddParser {
         return Result(
             titleOf(text, parts), due?.date, due?.time, tags, priority, parts,
             offer = if (due == null) offer(text, now, knownTags, ::free) else null,
+            repeat = due?.repeat, repeatWords = due?.repeatWords,
         )
     }
 
@@ -140,13 +176,15 @@ object QuickAddParser {
         return out.append(text, at, text.length).replace(Regex("""\s+"""), " ").trim()
     }
 
-    private class Due(val date: LocalDate, val time: LocalTime?, val start: Int, val end: Int)
+    private class Due(val date: LocalDate, val time: LocalTime?, val start: Int, val end: Int, val repeat: Repeats.Rule?, val repeatWords: String?)
 
-    /** The day, the time or both (in any order) right after the @ at [at]; null if it isn't a date. */
+    /** The repeat, the day and the time (what there is of them, in any order) right after the @ at [at]; null if it isn't a date. */
     private fun readAfterSign(text: String, at: Int, now: LocalDateTime): Due? {
         val today = now.toLocalDate()
         var date: LocalDate? = null
         var time: LocalTime? = null
+        var repeat: Repeats.Rule? = null
+        var repeatWords: String? = null
         var evening = false
         var plainHour = false
         var end = -1
@@ -159,9 +197,11 @@ object QuickAddParser {
             fun <T> first(forms: List<Form<T>>): Triple<Form<T>, T, Int>? = forms.firstNotNullOfOrNull { f ->
                 f.here.matchAt(text, from)?.let { m -> f.read(m.groupValues, today)?.let { Triple(f, it, m.range.last + 1) } }
             }
-            val d = if (date == null) first(days + shortDays) else null
-            val t = if (time == null && d == null) first(listOf(amPm, clock, hours, atHour, if (date == null) hour else hourLast)) else null
+            val e = if (repeat == null) first(repeats + shortRepeats) else null
+            val d = if (date == null && e == null) first(days + shortDays) else null
+            val t = if (time == null && e == null && d == null) first(listOf(amPm, clock, hours, atHour, if (date == null && repeat == null) hour else hourLast)) else null
             when {
+                e != null -> { repeat = e.second; repeatWords = text.substring(from, e.third); end = e.third }
                 d != null -> { date = d.second; evening = d.first === tonight; end = d.third }
                 t != null -> { time = t.second; plainHour = t.first !== amPm && t.first !== clock; end = t.third }
                 else -> break
@@ -169,7 +209,9 @@ object QuickAddParser {
         }
         if (end < 0) return null
         if (evening) time = evening(time, plainHour)
-        return Due(date ?: dayFor(time!!, now), time, at, end)
+        val from = date ?: if (time != null && !evening) dayFor(time, now) else today
+        // "every monday": the first Monday from then on.
+        return Due(repeat?.let { Repeats.firstDay(it, from, today) } ?: from, time, at, end, repeat, repeatWords)
     }
 
     /** "tonight" is 18:00, and "tonight at 7" 19:00. */
@@ -183,35 +225,33 @@ object QuickAddParser {
     private fun dayFor(time: LocalTime, now: LocalDateTime): LocalDate =
         if (time.isAfter(now.toLocalTime())) now.toLocalDate() else now.toLocalDate().plusDays(1)
 
-    /** What looks like a date without an @. Accepting it writes the @ in front; a day and a time standing apart are joined. */
+    /** What looks like a date without an @. Accepting it writes the @ in front; pieces standing apart are joined. */
     private fun offer(text: String, now: LocalDateTime, knownTags: List<String>, free: (IntRange) -> Boolean): Offer? {
         val today = now.toLocalDate()
         fun <T> find(forms: List<Form<T>>, ok: (IntRange) -> Boolean): Pair<Form<T>, IntRange>? = forms.firstNotNullOfOrNull { f ->
             f.free.findAll(text).firstOrNull { ok(it.range) && f.read(it.groupValues, today) != null }?.let { f to it.range }
         }
-        val day = find(days) { free(it) && !repeated(text, it.first) }?.second
-        val found = find(listOf(amPm, clock, atHour)) { r -> free(r) && (day == null || r.last < day.first || r.first > day.last) }
-        val time = found?.second
-        val first = listOfNotNull(day, time).minByOrNull { it.first } ?: return null
-        val last = listOfNotNull(day, time).maxBy { it.first }
+        fun apart(a: IntRange, b: IntRange?) = b == null || a.last < b.first || a.first > b.last
+        val every = find(repeats, free)?.second
+        val day = find(days) { free(it) && apart(it, every) }?.second
+        val time = find(listOf(amPm, clock, atHour)) { free(it) && apart(it, every) && apart(it, day) }
+        val pieces = listOfNotNull(every, day, time?.second)
+        val placed = pieces.sortedBy { it.first }
+        val first = placed.firstOrNull() ?: return null
         fun words(r: IntRange) = text.substring(r).replace(lead, "")
 
-        val line = if (first == last || gap.matches(text.substring(first.last + 1, last.first))) {
-            text.replaceRange(first.first..last.last, "@" + words(first.first..last.last))
+        val line = if (placed.zipWithNext().all { (a, b) -> gap.matches(text.substring(a.last + 1, b.first)) }) {
+            text.replaceRange(first.first..placed.last().last, "@" + words(first.first..placed.last().last))
         } else {
             // "at 7" keeps its "at" behind a day, so that it stays a time whatever follows.
-            val t = if (found!!.first === atHour) text.substring(time!!) else words(time!!)
-            val without = cut(text, last.first, last.last + 1)
-            without.replaceRange(first, "@" + words(day!!) + " " + t)
+            val joined = pieces.joinToString(" ") { if (time?.first === atHour && it == time.second) text.substring(it) else words(it) }
+            placed.drop(1).reversed().fold(text) { t, r -> cut(t, r.first, r.last + 1) }.replaceRange(first, "@$joined")
         }
         // What the accepted line says is what is offered.
         val r = parse(line, now, knownTags)
         if (r.date == null || r.title.isBlank()) return null
-        return Offer(r.date, r.time, line)
+        return Offer(r.date, r.time, line, r.repeat)
     }
-
-    /** "every monday" is not one Monday. */
-    private fun repeated(text: String, at: Int) = Regex("""\bevery\s+$""", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(0, at))
 
     /** The tag behind the # at [at], and where it ends: the longest known one that fits, or one word. */
     private fun tagAt(text: String, at: Int, known: List<String>): Pair<String, Int>? {
@@ -229,9 +269,9 @@ object QuickAddParser {
 
     // Changing the line from the buttons: the line always says what the buttons show.
 
-    /** The line with its date set to [date] and [time]: instead of [part], or at the end. */
-    fun withDate(text: String, part: Part?, date: LocalDate, time: LocalTime?, today: LocalDate, use24h: Boolean): String {
-        val words = "@" + dateWords(date, time, today, use24h)
+    /** The line with its date set to [date] and [time]: instead of [part], or at the end. [repeat]: the repeat's words, kept in front. */
+    fun withDate(text: String, part: Part?, date: LocalDate, time: LocalTime?, today: LocalDate, use24h: Boolean, repeat: String? = null): String {
+        val words = "@" + (if (repeat == null) "" else "$repeat ") + dateWords(date, time, today, use24h)
         if (part != null) return text.replaceRange(part.start, part.end, if (part.end == text.length) "$words " else words)
         return text.trimEnd().let { if (it.isEmpty()) words else "$it $words" } + " "
     }

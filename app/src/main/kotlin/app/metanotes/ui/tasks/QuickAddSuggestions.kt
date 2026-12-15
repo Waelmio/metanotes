@@ -55,8 +55,8 @@ import kotlin.math.roundToInt
 @Composable
 private fun wordsOf(s: Suggestion): Pair<String, String?> = when (s.kind) {
     Kind.PICK_DATE -> stringResource(R.string.quick_add_pick_date) to null
-    Kind.DATE -> s.insert.drop(1).replaceFirstChar { it.uppercase() } to
-        s.date?.takeIf { s.insert != "@today" && s.insert != "@tonight" }?.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
+    Kind.DATE -> (s.insert.drop(1).replaceFirstChar { it.uppercase() } + if (s.date == null) "…" else "") to
+        s.date?.takeIf { s.insert != "@today" && s.insert != "@tonight" && !s.insert.startsWith("@every") }?.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
     Kind.TAG -> s.insert to null
     Kind.PRIORITY -> s.insert to priorityName(s.priority)
 }

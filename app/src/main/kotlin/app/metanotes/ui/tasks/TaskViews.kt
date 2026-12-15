@@ -1,7 +1,9 @@
 package app.metanotes.ui.tasks
 
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -189,6 +191,23 @@ object DueText {
             else -> d.format(DateTimeFormatter.ofPattern("d $month yyyy", locale))
         }
         return if (dueMinute == null) day else "$day ${time(dueMinute, use24h, locale)}"
+    }
+
+    /**
+     * A repeat in full words with its first date: "Every Monday 18:00", "Every 2 weeks · 24 December". For weekdays
+     * the date is left out when it is simply the next one.
+     */
+    fun repeat(r: Repeats.Rule, dueDay: Long, dueMinute: Int?, today: LocalDate, use24h: Boolean, words: DueWords = DueWords(), locale: Locale = Locale.getDefault()): String {
+        val unit = when (r.freq) { "DAILY" -> "day"; "WEEKLY" -> "week"; "MONTHLY" -> "month"; else -> "year" }
+        val days = r.days.joinToString(", ") { it.getDisplayName(TextStyle.FULL, locale) }
+        val every = when {
+            r.days.isEmpty() -> if (r.interval == 1) "Every $unit" else "Every ${r.interval} ${unit}s"
+            r.interval > 1 -> "Every ${r.interval} weeks on $days"
+            r.days == DayOfWeek.entries.take(5) -> "Every weekday"
+            else -> "Every $days"
+        }
+        if (r.days.isNotEmpty() && dueDay - today.toEpochDay() in 1..6) return if (dueMinute == null) every else "$every ${time(dueMinute, use24h, locale)}"
+        return every + " · " + label(dueDay, dueMinute, today, use24h, words, locale, full = true)
     }
 
     fun time(minute: Int, use24h: Boolean, locale: Locale = Locale.getDefault()): String =

@@ -1,5 +1,7 @@
 package app.metanotes.ui.tasks
 
+import java.time.DayOfWeek
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.data.db.TaskRow
 import app.metanotes.data.db.TaskState
 import java.time.LocalDate
@@ -109,6 +111,29 @@ class TaskViewsTest {
             TaskViews.byDate(rows, today, DateFilter(tags = setOf("Errands"))).flatMap { it.items }.map { it.row.summary },
         )
         assertEquals(listOf("errands", "bike"), TaskViews.topTags(rows))
+    }
+
+    @Test fun allTagsOpenOnesFirst() {
+        val rows = listOf(row("a", tags = "home"), row("b", tags = "bike\nhome"), row("c", tags = "Old\nHome", done = true))
+        assertEquals(listOf("home", "bike", "Old"), TaskViews.allTags(rows))
+    }
+
+    /** Quick add's button says it in full words; the lists keep the short ones. */
+    @Test fun fullLabels() {
+        val en = Locale.UK
+        fun full(due: Long, minute: Int? = null) = DueText.label(due, minute, today, true, locale = en, full = true)
+        assertEquals("Today 18:00", full(t, 18 * 60))
+        assertEquals("Friday", full(t + 4))
+        assertEquals("24 December", full(LocalDate.of(2026, 12, 24).toEpochDay()))
+        assertEquals("3 January 2027", full(LocalDate.of(2027, 1, 3).toEpochDay()))
+        fun repeat(r: Repeats.Rule, due: Long, minute: Int? = null) = DueText.repeat(r, due, minute, today, true, locale = en)
+        val monday = Repeats.Rule("WEEKLY", days = listOf(DayOfWeek.MONDAY))
+        assertEquals("Every Monday 9:00", repeat(monday, t + 3, 9 * 60))
+        assertEquals("Every Monday · Today", repeat(monday, t))
+        assertEquals("Every weekday", repeat(Repeats.Rule("WEEKLY", days = DayOfWeek.entries.take(5)), t + 1))
+        assertEquals("Every 2 weeks on Monday, Friday", repeat(Repeats.Rule("WEEKLY", 2, days = listOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)), t + 1))
+        assertEquals("Every 2 weeks · 24 December", repeat(Repeats.Rule("WEEKLY", 2), LocalDate.of(2026, 12, 24).toEpochDay()))
+        assertEquals("Every day · Tomorrow 7:00", repeat(Repeats.Rule("DAILY"), t + 1, 7 * 60))
     }
 
     @Test fun dueLabels() {

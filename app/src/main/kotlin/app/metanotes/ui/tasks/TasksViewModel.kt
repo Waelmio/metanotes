@@ -3,6 +3,7 @@ package app.metanotes.ui.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
@@ -141,10 +142,10 @@ class TasksViewModel @Inject constructor(
 
     /**
      * Adds a task from quick add. [time] with [date] is a moment in the phone's zone, written in UTC (choice 15);
-     * a date alone is all-day. Returns the new task's id.
+     * a date alone is all-day; [repeat] counts from it. Returns the new task's id.
      */
-    suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, parentUid: String?): Long? =
-        repo.add(listId, title, taskTime(date, time), tags, priority, parentUid)
+    suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, repeat: Repeats.Rule?): Long? =
+        repo.add(listId, title, taskTime(date, time), tags, priority, repeat = repeat)
 
     /** A deletion that "Undo" can still bring back (choice 22). */
     val pendingDelete: StateFlow<PendingTaskDelete?> = undo.pending

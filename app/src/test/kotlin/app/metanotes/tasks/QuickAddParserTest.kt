@@ -1,6 +1,8 @@
 package app.metanotes.tasks
 
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.tasks.QuickAddParser.Kind
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -130,8 +132,49 @@ class QuickAddParserTest {
     }
 
     @Test fun nothingToOffer() {
-        for (s in listOf("Buy milk", "Fix the chair I sat on", "Lie in the sun", "Drive 7h", "Read 3 chapters", "Tomorrow", "Mail bob@sunday.com", "Update Monday.com board", "Water plants every monday", "May I borrow the drill"))
+        for (s in listOf("Buy milk", "Fix the chair I sat on", "Lie in the sun", "Drive 7h", "Read 3 chapters", "Tomorrow", "Mail bob@sunday.com", "Update Monday.com board", "Weekly report", "May I borrow the drill"))
             assertNull(s, p(s).offer)
+    }
+
+    private fun repeat(line: String, title: String, date: LocalDate, time: LocalTime?, rule: Repeats.Rule) {
+        check(line, title, date, time)
+        assertEquals(line, rule, p(line).repeat)
+    }
+
+    @Test fun repeats() {
+        fun weekly(vararg d: DayOfWeek, interval: Int = 1) = Repeats.Rule("WEEKLY", interval, days = d.toList())
+        repeat("Water plants @every monday", "Water plants", day(12, 14), null, weekly(DayOfWeek.MONDAY)) // today is one
+        repeat("Water plants @every monday 9:00", "Water plants", day(12, 21), time(9), weekly(DayOfWeek.MONDAY)) // 9:00 has passed
+        repeat("Water plants @every monday 18h", "Water plants", day(12, 14), time(18), weekly(DayOfWeek.MONDAY))
+        repeat("Gym @every tue and fri 7", "Gym", day(12, 15), time(7), weekly(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY))
+        repeat("Gym @every fri, sat & sun", "Gym", day(12, 18), null, weekly(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY))
+        repeat("Bins @every other thursday", "Bins", day(12, 17), null, weekly(DayOfWeek.THURSDAY, interval = 2))
+        repeat("Stand-up @every weekday 9:30", "Stand-up", day(12, 15), time(9, 30), weekly(*DayOfWeek.entries.take(5).toTypedArray()))
+        repeat("Pills @every day", "Pills", day(12, 14), null, Repeats.Rule("DAILY"))
+        repeat("Pills @daily at 7", "Pills", day(12, 15), time(7), Repeats.Rule("DAILY"))
+        repeat("Pills @every day 3 pills", "Pills 3 pills", day(12, 14), null, Repeats.Rule("DAILY"))
+        repeat("Laundry @every 2 weeks 24 dec 18:00", "Laundry", day(12, 24), time(18), Repeats.Rule("WEEKLY", 2))
+        repeat("Rent @1 jan every month", "Rent", day(1, 1, 2027), null, Repeats.Rule("MONTHLY"))
+        repeat("Birthday @yearly 3 mar", "Birthday", day(3, 3, 2027), null, Repeats.Rule("YEARLY"))
+        repeat("Film @every day tonight", "Film", day(12, 14), time(18), Repeats.Rule("DAILY"))
+        check("Ask @everyone", "Ask @everyone", null)
+        check("Ask @every one", "Ask @every one", null)
+        check("Ask @every 0 days", "Ask @every 0 days", null)
+        assertNull(p("Ask @monday").repeat)
+    }
+
+    @Test fun aRepeatIsOfferedToo() {
+        offer("Water plants every monday", day(12, 14), null, "Water plants @every monday")
+        offer("Water plants every monday at 18:00", day(12, 14), time(18), "Water plants @every monday at 18:00")
+        offer("Call 18:30 with Bo every friday", day(12, 18), time(18, 30), "Call @every friday 18:30 with Bo")
+        assertEquals(Repeats.Rule("WEEKLY", days = listOf(DayOfWeek.MONDAY)), p("Water plants every monday").offer!!.repeat)
+    }
+
+    @Test fun aPickedDateKeepsTheRepeat() {
+        val r = p("Laundry @every 2 weeks")
+        val line = QuickAddParser.withDate("Laundry @every 2 weeks", r.datePart, day(12, 24), null, now.toLocalDate(), true, r.repeatWords)
+        assertEquals("Laundry @every 2 weeks 24 dec ", line)
+        assertEquals(day(12, 24), p(line).date)
     }
 
     @Test fun tagsAndPriority() {

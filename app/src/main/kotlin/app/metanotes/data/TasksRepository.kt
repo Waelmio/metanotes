@@ -101,12 +101,14 @@ class TasksRepository @Inject constructor(
         tags: List<String> = emptyList(),
         priority: Int = 0,
         parentUid: String? = null,
+        repeat: Repeats.Rule? = null,
     ): Long? = db.withTransaction {
         val list = lists.get(listId) ?: return@withTransaction null
         if (!list.writable) return@withTransaction null
         val now = clock.now()
         var ics = ICalEdit.newTask(title.trim(), Instant.ofEpochMilli(now), UUID.randomUUID().toString())
         if (due != null) ics = ICalEdit.due(ics, due)
+        if (repeat != null) ics = Repeats.set(ics, repeat, Instant.ofEpochMilli(now).atZone(zone.zone()).toLocalDate(), zone.zone())
         if (tags.isNotEmpty()) ics = ICalEdit.categories(ics, tags)
         if (priority > 0) ics = ICalEdit.priority(ics, priority)
         if (parentUid != null) ics = ICalEdit.parent(ics, parentUid)

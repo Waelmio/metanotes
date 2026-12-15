@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.metanotes.backend.ical.ICalEdit
 import app.metanotes.backend.ical.TaskTime
+import app.metanotes.backend.ical.VTodo
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.data.Clock
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.TasksRepository
@@ -99,6 +101,18 @@ class TaskTicksTest {
         assertNull(ticks.question.value)
         assertEquals(before, db.tasks().get(trip))
         assertFalse(done(hotel))
+    }
+
+    /** Quick add's "@every month 31 jan". */
+    @Test
+    fun addedWithARepeatItMovesOnWhenTicked() = runBlocking {
+        val due = LocalDate.of(2027, 1, 31)
+        val id = repo.add(listId, "Rent", TaskTime.Day(due), repeat = Repeats.Rule("MONTHLY"))!!
+        assertEquals("the 31st is named, for the short months", "FREQ=MONTHLY;BYMONTHDAY=-1", VTodo.parse(db.tasks().get(id)!!.ics)!!.rrule)
+        assertEquals(due.toEpochDay(), db.tasks().get(id)!!.dueDay)
+        ticks.setDone(id, true).join()
+        assertFalse(done(id))
+        assertEquals(LocalDate.of(2027, 2, 28).toEpochDay(), db.tasks().get(id)!!.dueDay)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package app.metanotes.tasks
 
+import app.metanotes.backend.ical.Repeats
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -20,7 +21,7 @@ object QuickAddSuggest {
         val insert: String,
         val start: Int,
         val end: Int,
-        /** For [Kind.DATE]: the day it means. */
+        /** For [Kind.DATE]: the day it means (a repeat: the first one; null for the bare "@every"). */
         val date: LocalDate? = null,
         /** For [Kind.PRIORITY]: 1, 5 or 9. */
         val priority: Int = 0,
@@ -73,8 +74,16 @@ object QuickAddSuggest {
 
     private fun daysFor(typed: String, start: Int, end: Int, now: LocalDateTime): List<Suggestion> {
         val today = now.toLocalDate()
-        fun day(words: String, date: LocalDate) = Suggestion(Kind.DATE, "@$words", start, end, date, rest = if (typed.isEmpty()) "" else words.drop(typed.length))
+        fun day(words: String, date: LocalDate?) = Suggestion(Kind.DATE, "@$words", start, end, date, rest = if (typed.isEmpty()) "" else words.drop(typed.length))
         fun name(d: DayOfWeek) = d.getDisplayName(TextStyle.FULL, Locale.ENGLISH).lowercase(Locale.ROOT)
+        val weekdays = (1L..7L).map { today.plusDays(it) }
+        if (typed.length > 1 && (typed.startsWith("every", ignoreCase = true) || "every".startsWith(typed, ignoreCase = true))) {
+            val workday = Repeats.firstDay(Repeats.Rule("WEEKLY", days = DayOfWeek.entries.take(5)), today, today)
+            val repeats = listOf("day" to today, "week" to today, "weekday" to workday, "month" to today) +
+                weekdays.map { name(it.dayOfWeek) to if (it.dayOfWeek == today.dayOfWeek) today else it } + ("year" to today)
+            return repeats.map { (w, d) -> "every $w" to d }
+                .filter { (w, _) -> w.startsWith(typed, ignoreCase = true) && w.length > typed.length }.map { (w, d) -> day(w, d) }
+        }
         val all = buildList {
             add("today" to today)
             if (now.hour < 18) add("tonight" to today)
@@ -87,7 +96,8 @@ object QuickAddSuggest {
         }
         val days = all.filter { (words, _) -> words.startsWith(typed, ignoreCase = true) && words.length > typed.length }.map { (w, d) -> day(w, d) }
         if (typed.isNotEmpty()) return days.take(MOST)
-        return listOf(Suggestion(Kind.PICK_DATE, "", start, end)) + days.take(MOST - 1)
+        // "@every" goes on with its own suggestions.
+        return listOf(Suggestion(Kind.PICK_DATE, "", start, end)) + days + day("every", null)
     }
 
     /** [s] put into the line, with a space behind it. */

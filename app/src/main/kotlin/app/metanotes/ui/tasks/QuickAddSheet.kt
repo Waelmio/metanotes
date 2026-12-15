@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.tasks.QuickAddParser
 import app.metanotes.tasks.QuickAddSuggest
@@ -145,7 +146,10 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
             ?.let { QuickAddParser.Part(it.start, it.end, QuickAddParser.Kind.DATE) } ?: parsed.datePart
 
     fun picked(day: Long, minute: Int?) {
-        setLine(QuickAddParser.withDate(text, datePlace(), LocalDate.ofEpochDay(day), minute?.let { LocalTime.of(it / 60, it % 60) }, today, use24h))
+        val place = datePlace()
+        // A repeat stays, and counts from the picked date.
+        val repeat = parsed.repeatWords.takeIf { place == parsed.datePart }
+        setLine(QuickAddParser.withDate(text, place, LocalDate.ofEpochDay(day), minute?.let { LocalTime.of(it / 60, it % 60) }, today, use24h, repeat))
         dialog = null
     }
 
@@ -158,7 +162,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
         val l = list ?: return
         if (parsed.title.isBlank()) return
         scope.launch {
-            val id = vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, null)
+            val id = vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, parsed.repeat)
             field.clearText()
             priority = null
             if (open && id != null) onOpenTask(id)
@@ -209,12 +213,16 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
             Box(if (style == QuickAddSuggestions.LIST) Modifier.heightIn(min = SuggestionListHeight) else Modifier) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        fun label(d: LocalDate, t: LocalTime?) = DueText.label(d.toEpochDay(), t?.let { it.hour * 60 + it.minute }, today, use24h, words, full = true)
+                        fun label(d: LocalDate, t: LocalTime?, r: Repeats.Rule?): String {
+                            val minute = t?.let { it.hour * 60 + it.minute }
+                            return if (r != null) DueText.repeat(r, d.toEpochDay(), minute, today, use24h, words)
+                            else DueText.label(d.toEpochDay(), minute, today, use24h, words, full = true)
+                        }
                         val offer = parsed.offer
                         when {
-                            parsed.date != null -> Chip(label(parsed.date, parsed.time), R.drawable.ic_calendar, on = true) { dialog = "date" }
+                            parsed.date != null -> Chip(label(parsed.date, parsed.time, parsed.repeat), R.drawable.ic_calendar, on = true) { dialog = "date" }
                             offer != null -> {
-                                val name = label(offer.date, offer.time)
+                                val name = label(offer.date, offer.time, offer.repeat)
                                 Chip(stringResource(R.string.quick_add_offer, name), R.drawable.ic_calendar, offered = true, description = stringResource(R.string.quick_add_offer_label, name)) { setLine(offer.line) }
                             }
                             else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }

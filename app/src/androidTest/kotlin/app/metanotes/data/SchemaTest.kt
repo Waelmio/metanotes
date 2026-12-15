@@ -113,7 +113,9 @@ class SchemaTest {
         }
         // 7 adds "ring what was missed", also 0 for every list.
         helper.runMigrationsAndValidate("schema-test-6.db", 6, true).close()
-        helper.runMigrationsAndValidate("schema-test-6.db", 7, true).use { db ->
+        helper.runMigrationsAndValidate("schema-test-6.db", 7, true).close()
+        // 8 adds "Keep reminding": empty for every task.
+        helper.runMigrationsAndValidate("schema-test-6.db", 8, true).use { db ->
             db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden + ringMissed FROM task_lists ORDER BY id").use { c ->
                 org.junit.Assert.assertEquals(2, c.count)
                 org.junit.Assert.assertTrue(c.moveToFirst())
@@ -122,9 +124,10 @@ class SchemaTest {
                 org.junit.Assert.assertEquals("Phone", c.getString(1))
                 org.junit.Assert.assertEquals(0, c.getInt(6))
             }
-            db.query("SELECT summary, state, editCounter, createdAt FROM tasks").use { c ->
+            db.query("SELECT summary, state, editCounter, createdAt, remindingFor FROM tasks").use { c ->
                 org.junit.Assert.assertTrue(c.moveToFirst())
                 org.junit.Assert.assertEquals(listOf("Task", "DIRTY", "2", "5"), (0..3).map { c.getString(it) })
+                org.junit.Assert.assertTrue(c.isNull(4))
             }
         }
     }

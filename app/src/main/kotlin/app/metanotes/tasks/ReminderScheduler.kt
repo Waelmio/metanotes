@@ -12,6 +12,7 @@ import app.metanotes.data.Clock
 import app.metanotes.data.TimeZoneSource
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.NotesDatabase
+import app.metanotes.data.db.REMINDING_SNOOZE
 import app.metanotes.data.db.TaskEntity
 import app.metanotes.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -53,53 +54,95 @@ class ReminderScheduler @Inject constructor(
     fun start() {
         notifier.createChannel()
         appScope.launch {
-            combine(tasks.observeWithAlarms(), settings.allDayReminderMinute) { _, _ -> Unit }
+            combine(tasks.observeWithAlarms(), settings.allDayReminderMinute, settings.keepReminding) { _, _, _ -> Unit }
                 .debounce(300)
                 .collect { run() }
         }
     }
 
-    /** Rings what came due, and sets the next alarm. */
+    /** Rings what came due, keeps the notifications showing in step with the tasks, and sets the next alarm. */
     suspend fun run() = lock.withLock {
         val now = clock.now()
         val z = zone.zone()
-        val minute = settings.allDayReminderMinute.first()
+        val allDay = allDayTime()
+        val keep = settings.keepReminding.first()
+        tasks.forgetReminding()
         // Read before the tasks: a list shown again right after this rings its missed ones at the next run.
         val missed = db.taskLists().toRingMissed()
-        val rows = tasks.withAlarms()
-        val items = rows.map { Reminders.Item(it.id, VTodo.parse(it.ics, z), it.alarmsHandledUntil, it.snoozedUntil, anyAge = it.listId in missed) }
-        val plan = Reminders.plan(items, now, z, LocalTime.of(minute / 60, minute % 60))
+        val rows = tasks.withAlarms().associateBy { it.id }
+        val items = rows.values.map { Reminders.Item(it.id, VTodo.parse(it.ics, z), it.alarmsHandledUntil, it.snoozedUntil, anyAge = it.listId in missed) }
+        val times = items.associate { it.taskId to Reminders.times(it.v, z, allDay) }
+        val plan = Reminders.plan(items, now, z, allDay)
         // Several at once (a list shown again): one sound.
         for ((i, id) in plan.ring.withIndex()) {
-            show(rows.first { it.id == id }, quiet = i > 0)
+            val rangFor = lastPast(times.getValue(id), now)
+            show(rows.getValue(id), quiet = i > 0, keep, rangFor)
             tasks.setAlarmState(id, now, null)
+            tasks.setReminding(id, if (keep) rangFor else null)
         }
         for (id in plan.quiet) tasks.setAlarmState(id, now, null)
         if (missed.isNotEmpty()) db.taskLists().missedRung(missed)
-        // A task that was ticked or deleted elsewhere, or whose list is hidden now: its notification goes. One that got or lost its open
-        // subtasks: its Done now asks, or no longer does.
-        val open = rows.associateBy { it.id }
-        for (id in notifier.showing()) {
-            if (id in plan.ring) continue
-            val t = open[id]
-            if (t == null) notifier.cancel(id)
-            else if (notifier.doneAsks(id) == (repo.openSubtasksWhenTicked(id) == 0)) show(t, quiet = true)
+
+        // The ones that came before. Gone: the task was ticked or deleted elsewhere, its list is hidden now, or its
+        // reminder moved to later. One that got or lost its open subtasks: its Done now asks, or no longer does.
+        val showing = notifier.showing()
+        for (id in showing - plan.ring.toSet()) {
+            val t = rows[id]
+            val rangFor = if (keep) t?.remindingFor else notifier.rangFor(id) ?: continue
+            if (t == null || rangFor == null || !stays(rangFor, times.getValue(id), now) || (!keep && t.remindingFor != null)) notifier.cancel(id)
+            else if (notifier.doneAsks(id) == (repo.openSubtasksWhenTicked(id) == 0)) show(t, quiet = true, keep, rangFor)
+        }
+        // "Keep reminding": swiped away, or gone with a restart of the phone: back, without sound.
+        for (t in rows.values) {
+            val rangFor = t.remindingFor ?: continue
+            if (t.id in plan.ring) continue
+            if (!keep || !stays(rangFor, times.getValue(t.id), now)) tasks.setReminding(t.id, null)
+            else if (t.id !in showing) show(t, quiet = true, keep, rangFor)
         }
         setAlarm(plan.next)
     }
 
-    private suspend fun show(t: TaskEntity, quiet: Boolean) {
+    /** The reminder that rang last, of a task's [times]; [REMINDING_SNOOZE] when a snooze rang and all are to come. */
+    private fun lastPast(times: List<Long>, now: Long): Long = times.filter { it <= now }.maxOrNull() ?: REMINDING_SNOOZE
+
+    /** Whether a notification that rang for [rangFor] is still right: that reminder is still there, or all are past anyway. */
+    private fun stays(rangFor: Long, times: List<Long>, now: Long): Boolean =
+        rangFor == REMINDING_SNOOZE || rangFor in times || (times.isNotEmpty() && times.none { it > now })
+
+    /** Settings → Keep reminding. On: also for the notifications showing now. Off: the ones it kept there go. */
+    suspend fun setKeepReminding(on: Boolean) {
+        lock.withLock {
+            if (on) {
+                val rows = tasks.withAlarms().associateBy { it.id }
+                for (id in notifier.showing()) {
+                    val t = rows[id] ?: continue
+                    val rangFor = notifier.rangFor(id) ?: continue
+                    tasks.setReminding(id, rangFor)
+                    show(t, quiet = true, keep = true, rangFor)
+                }
+            }
+            settings.setKeepReminding(on)
+        }
+        run()
+    }
+
+    private suspend fun allDayTime(): LocalTime = settings.allDayReminderMinute.first().let { LocalTime.of(it / 60, it % 60) }
+
+    private suspend fun show(t: TaskEntity, quiet: Boolean, keep: Boolean, rangFor: Long) {
         val subs = tasks.subtasks(t.listId, t.uid)
         notifier.show(
             t, db.taskLists().get(t.listId)?.name, subs.count { !it.done }, subs.size, zone.zone(),
-            doneAsks = repo.openSubtasksWhenTicked(t.id) > 0, quiet = quiet,
+            doneAsks = repo.openSubtasksWhenTicked(t.id) > 0, quiet = quiet, comesBack = keep, rangFor = rangFor,
         )
     }
 
     /** "Snooze 15 min" and "Later…": rings once more at [at] (this phone only). */
     suspend fun snooze(taskId: Long, at: Long) {
-        lock.withLock { tasks.setAlarmState(taskId, clock.now(), at) }
-        notifier.cancel(taskId)
+        lock.withLock {
+            tasks.setAlarmState(taskId, clock.now(), at)
+            tasks.setReminding(taskId, null)
+            notifier.cancel(taskId)
+        }
         run()
     }
 

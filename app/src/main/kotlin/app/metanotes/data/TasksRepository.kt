@@ -172,7 +172,10 @@ class TasksRepository @Inject constructor(
                         v.start?.let { s = ICalEdit.start(s, it.plusDays(next.days)) }
                         s
                     }
-                    tasks.get(id)?.let { tasks.update(it.copy(snoozedUntil = null)) }
+                    tasks.get(id)?.let {
+                        // Its reminders up to now are dealt with, also the next date's when that is past too.
+                        tasks.update(it.copy(snoozedUntil = null, remindingFor = null, alarmsHandledUntil = maxOf(it.alarmsHandledUntil, now.toEpochMilli())))
+                    }
                 } else {
                     editInside(id) { ICalEdit.done(it, true, now) }
                     if (withSubtasks) for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }

@@ -207,6 +207,8 @@
     <string name="setting_on">On</string>
     <string name="setting_off">Off</string>
     <string name="setting_allowed">Allowed</string>
+    <string name="setting_keep_reminding">Keep reminding</string>
+    <string name="setting_keep_reminding_help">A reminder you swipe away comes back, without sound, until you tick the task or snooze it.</string>
     <string name="setting_not_allowed">Off: may ring up to 10 minutes late</string>
 
     <!-- Manage lists (Phase 4) -->

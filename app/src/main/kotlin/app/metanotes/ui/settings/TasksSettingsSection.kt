@@ -1,5 +1,6 @@
 package app.metanotes.ui.settings
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -66,6 +68,8 @@ class TasksSettingsViewModel @Inject constructor(
 
     val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
     fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }
+    val keepReminding: StateFlow<Boolean> = settings.keepReminding.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setKeepReminding(on: Boolean) = appScope.launch { reminders.setKeepReminding(on) }
     fun canRingExactly() = reminders.canRingExactly()
     fun notificationsOn() = notifier.enabled()
 
@@ -138,6 +142,11 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
     SettingRow(onClick = { dialog = "allday" }) {
         Label(stringResource(R.string.setting_all_day_time), null, Modifier.weight(1f))
         Value(app.metanotes.ui.tasks.timeText(allDay, use24h))
+    }
+    val keepReminding by vm.keepReminding.collectAsStateWithLifecycle()
+    SettingRow(onClick = { vm.setKeepReminding(!keepReminding) }, role = androidx.compose.ui.semantics.Role.Switch) {
+        Label(stringResource(R.string.setting_keep_reminding), stringResource(R.string.setting_keep_reminding_help), Modifier.weight(1f).padding(end = 16.dp))
+        androidx.compose.material3.Switch(checked = keepReminding, onCheckedChange = null)
     }
     SettingRow(onClick = {
         context.startActivity(

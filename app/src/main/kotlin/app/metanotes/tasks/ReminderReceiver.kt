@@ -38,7 +38,7 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
-/** The notification's Done and Snooze 15 min. */
+/** The notification's Done and Snooze 15 min, and swiping it away ("Keep reminding" brings it back). */
 @AndroidEntryPoint
 class ReminderActionReceiver : BroadcastReceiver() {
     @Inject lateinit var scheduler: ReminderScheduler
@@ -62,6 +62,10 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         }
                         scheduler.run()
                     }
+                    SWIPED -> {
+                        notifier.swiped(id)
+                        scheduler.run()
+                    }
                     SNOOZE -> scheduler.snooze(id, System.currentTimeMillis() + 15 * 60_000L)
                 }
             } finally {
@@ -72,6 +76,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val DONE = "app.metanotes.REMINDER_DONE"
+        const val SWIPED = "app.metanotes.REMINDER_SWIPED"
         const val SNOOZE = "app.metanotes.REMINDER_SNOOZE"
     }
 }

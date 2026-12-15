@@ -276,6 +276,11 @@ data class TaskEntity(
     /** "Snooze" / "Later…": ring again at this moment. */
     val snoozedUntil: Long? = null,
     /**
+     * "Keep reminding" is on and this task has rung: its notification comes back until it is dealt with. The
+     * reminder's time, to see when it has moved; [REMINDING_SNOOZE] when only a snooze rang.
+     */
+    val remindingFor: Long? = null,
+    /**
      * For the hidden record of a task moved to another list (state DELETED, the old list and address): the moved
      * task's id. Its deletion is sent only once the moved copy is on the server (Phase 4, choice 8).
      */
@@ -292,3 +297,6 @@ data class TaskFtsEntity(
     val description: String,
     val tags: String,
 )
+
+/** [TaskEntity.remindingFor] for a snooze that rang with no reminder of the task past. */
+const val REMINDING_SNOOZE = -1L

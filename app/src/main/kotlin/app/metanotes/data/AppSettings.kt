@@ -154,6 +154,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
     /** Settings → All-day reminder time (choice 17), minutes after midnight; 9:00 until changed. */
     val allDayReminderMinute: Flow<Int> = store.data.map { it[allDayReminderKey] ?: 9 * 60 }
 
+    private val keepRemindingKey = androidx.datastore.preferences.core.booleanPreferencesKey("keep_reminding")
+
+    /** Settings → Keep reminding: a reminder swiped away comes back until its task is ticked or snoozed. Off: it rings once. */
+    val keepReminding: Flow<Boolean> = store.data.map { it[keepRemindingKey] ?: false }
+
+    suspend fun setKeepReminding(on: Boolean) {
+        store.edit { it[keepRemindingKey] = on }
+    }
+
     suspend fun setAllDayReminderMinute(minute: Int) {
         store.edit { it[allDayReminderKey] = minute.coerceIn(0, 24 * 60 - 1) }
     }

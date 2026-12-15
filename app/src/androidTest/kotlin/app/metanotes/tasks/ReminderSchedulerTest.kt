@@ -50,6 +50,7 @@ class ReminderSchedulerTest {
     private lateinit var repo: TasksRepository
     private lateinit var scheduler: ReminderScheduler
     private lateinit var notifier: ReminderNotifier
+    private lateinit var settings: AppSettings
     private var listId = 0L
     private lateinit var storeFile: File
 
@@ -62,7 +63,7 @@ class ReminderSchedulerTest {
         db = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
         repo = TasksRepository(db, clock, zone = TimeZoneSource { zone })
         storeFile = File(context.cacheDir, "reminder-test-${System.nanoTime()}.preferences_pb")
-        val settings = AppSettings(PreferenceDataStoreFactory.create(scope = scope) { storeFile })
+        settings = AppSettings(PreferenceDataStoreFactory.create(scope = scope) { storeFile })
         notifier = ReminderNotifier(context)
         scheduler = ReminderScheduler(context, db, settings, notifier, repo, clock, TimeZoneSource { zone }, scope)
         val account = NotesRepository(db, clock).createLocalAccount()
@@ -71,7 +72,7 @@ class ReminderSchedulerTest {
 
     @After
     fun tearDown() = runTest {
-        for (t in db.tasks().withAlarms()) notifier.cancel(t.id)
+        shade.cancelAll()
         db.close()
         scope.cancel()
         storeFile.delete()
@@ -163,6 +164,112 @@ class ReminderSchedulerTest {
         now = Instant.parse("2027-02-01T10:00:00Z").toEpochMilli()
         scheduler.run()
         assertEquals(now, db.tasks().get(future)!!.alarmsHandledUntil)
+    }
+
+    private val shade get() = context.getSystemService(android.app.NotificationManager::class.java)
+    private fun onScreen(): Set<Long> = shade.activeNotifications.filter { it.tag == ReminderNotifier.TAG }.map { it.id.toLong() }.toSet()
+
+    /** The user swipes the notification away. */
+    private suspend fun swipe(id: Long) {
+        assertTrue(await { id in onScreen() })
+        shade.cancel(ReminderNotifier.TAG, id.toInt())
+        assertTrue(await { id !in onScreen() })
+        notifier.swiped(id)
+        scheduler.run()
+    }
+
+    private fun at(s: String) = Instant.parse(s).toEpochMilli()
+
+    @Test
+    fun remindsOnceUnlessAskedToKeepReminding() = runTest {
+        val id = task("Bike", Instant.parse("2026-12-14T16:30:00Z"))
+        now = at("2026-12-14T16:30:00Z")
+        scheduler.run()
+        swipe(id)
+        Thread.sleep(300)
+        assertTrue(id !in onScreen())
+        // Turned on now: what was swiped away stays away; nothing is showing to keep.
+        scheduler.setKeepReminding(true)
+        Thread.sleep(300)
+        assertTrue(onScreen().isEmpty())
+        assertNull(db.tasks().get(id)!!.remindingFor)
+    }
+
+    @Test
+    fun aKeptReminderComesBackUntilDealtWith() = runTest {
+        settings.setKeepReminding(true)
+        val ticked = task("Ticked", Instant.parse("2026-12-14T16:30:00Z"))
+        val snoozed = task("Snoozed", Instant.parse("2026-12-14T16:30:00Z"))
+        val later = task("Moved", Instant.parse("2026-12-14T16:30:00Z"))
+        val repeating = task("Repeats", Instant.parse("2026-12-14T16:30:00Z"))
+        repo.edit(repeating) { ICalEdit.rrule(it, "FREQ=DAILY") }
+        val all = setOf(ticked, snoozed, later, repeating)
+        now = at("2026-12-14T16:30:00Z")
+        scheduler.run()
+        assertTrue(await { onScreen() == all })
+        for (id in all) swipe(id)
+        assertTrue("all back", await { onScreen() == all })
+        // A restart of the phone: nothing showing, and the app starts afresh. Two days later they still come back.
+        shade.cancelAll()
+        assertTrue(await { onScreen().isEmpty() })
+        now = at("2026-12-16T09:00:00Z")
+        notifier = ReminderNotifier(context)
+        scheduler = ReminderScheduler(context, db, settings, notifier, repo, clock, TimeZoneSource { zone }, scope)
+        scheduler.run()
+        assertTrue(await { onScreen() == all })
+        // Each way of dealing with it.
+        repo.setDone(ticked, true)
+        scheduler.snooze(snoozed, now + 15 * 60_000L)
+        repo.edit(later) { ICalEdit.due(it, TaskTime.At(LocalDateTime.of(2026, 12, 20, 16, 30), TaskTime.Zone.Utc)) }
+        // Its next date (the 15th) is past too: ticked is ticked.
+        repo.setDone(repeating, true)
+        scheduler.run()
+        assertTrue("dealt with: ${onScreen()}", await { onScreen().isEmpty() })
+        // Opened again: it doesn't come back.
+        repo.setDone(ticked, false)
+        scheduler.run()
+        Thread.sleep(300)
+        assertTrue(onScreen().isEmpty())
+        // The snooze rings, and is kept again.
+        now += 15 * 60_000L
+        scheduler.run()
+        swipe(snoozed)
+        assertTrue(await { onScreen() == setOf(snoozed) })
+    }
+
+    @Test
+    fun hidingDeletingAndTurningItOffEndIt() = runTest {
+        val id = task("Bike", Instant.parse("2026-12-14T16:30:00Z"))
+        now = at("2026-12-14T16:30:00Z")
+        scheduler.run()
+        assertTrue(await { id in onScreen() })
+        // Turned on while it shows: kept from now on.
+        scheduler.setKeepReminding(true)
+        swipe(id)
+        assertTrue(await { id in onScreen() })
+        // Deleted: gone; Undo: back.
+        repo.delete(id)
+        scheduler.run()
+        assertTrue(await { onScreen().isEmpty() })
+        repo.undoDelete(listOf(id))
+        scheduler.run()
+        assertTrue(await { id in onScreen() })
+        // Turned off: gone, and it stays gone.
+        scheduler.setKeepReminding(false)
+        assertTrue(await { onScreen().isEmpty() })
+        assertNull(db.tasks().get(id)!!.remindingFor)
+        // Hidden: gone, and not back when shown again, as it had rung.
+        now = at("2026-12-14T18:00:00Z")
+        settings.setKeepReminding(true)
+        scheduler.snooze(id, now)
+        assertTrue(await { id in onScreen() })
+        db.taskLists().setHidden(listId, true)
+        scheduler.run()
+        assertTrue(await { onScreen().isEmpty() })
+        db.taskLists().setHidden(listId, false)
+        scheduler.run()
+        Thread.sleep(300)
+        assertTrue(onScreen().isEmpty())
     }
 
     private fun await(what: () -> Boolean): Boolean {

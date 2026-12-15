@@ -31,7 +31,7 @@ sealed interface MoveResult {
 internal object TaskMoves {
     /** The hidden row for the copy the server still has in [t]'s present list. */
     fun leftBehind(t: TaskEntity, editCounter: Long = t.editCounter) =
-        t.copy(id = 0, state = TaskState.DELETED, movedToId = t.id, hasAlarms = false, snoozedUntil = null, editCounter = editCounter)
+        t.copy(id = 0, state = TaskState.DELETED, movedToId = t.id, hasAlarms = false, snoozedUntil = null, remindingFor = null, editCounter = editCounter)
 
     /**
      * The moved task [m] goes back to the copy [old] it left behind: no new copy, no deletion. It is sent as a

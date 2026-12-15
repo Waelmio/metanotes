@@ -14,7 +14,7 @@ import androidx.room.TypeConverters
     entities = [AccountEntity::class, NoteEntity::class, NoteFtsEntity::class, FolderEntity::class, SyncIssueEntity::class, AttachmentEntity::class,
         TaskListEntity::class, TaskEntity::class, TaskFtsEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     // 2: the base version's folder and favourite (Step 4). Two new empty columns: Room writes this step itself.
     // 3: pictures (Phase 2b): a new table, also written by Room itself.
@@ -22,7 +22,8 @@ import androidx.room.TypeConverters
     // 5: tasks part B (Phase 4): who shared a list, moved tasks, creation time. New empty columns, written by Room.
     // 6: hidden task lists: one new column, 0 for every list there is, written by Room.
     // 7: reminders missed while a list was hidden: one new column, 0 for every list, written by Room.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
+    // 8: "Keep reminding": one new empty column, written by Room.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
 )
 @TypeConverters(Converters::class)
 abstract class NotesDatabase : RoomDatabase() {

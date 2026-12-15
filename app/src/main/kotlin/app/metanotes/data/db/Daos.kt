@@ -536,16 +536,27 @@ interface TaskDao {
     fun search(accountId: Long, query: String, limit: Int): Flow<List<TaskSearchRow>>
 
     /** Open tasks with reminders the phone rings (none in hidden lists), for setting the next alarm. */
-    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)
+    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL OR remindingFor IS NOT NULL)
         AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)""")
     suspend fun withAlarms(): List<TaskEntity>
 
     /** The same, followed: the reminders are planned again whenever one of these tasks changes. */
-    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)
+    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL OR remindingFor IS NOT NULL)
         AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)""")
     fun observeWithAlarms(): Flow<List<TaskEntity>>
 
     /** This phone's own reminder state (never sent): done with up to [handledUntil], ring again at [snoozedUntil]. */
     @Query("UPDATE tasks SET alarmsHandledUntil = :handledUntil, snoozedUntil = :snoozedUntil WHERE id = :id")
     suspend fun setAlarmState(id: Long, handledUntil: Long, snoozedUntil: Long?)
+
+    /** "Keep reminding" (this phone only, never sent), see [TaskEntity.remindingFor]. */
+    @Query("UPDATE tasks SET remindingFor = :remindingFor WHERE id = :id")
+    suspend fun setReminding(id: Long, remindingFor: Long?)
+
+    /** Ticked, or in a hidden list: it doesn't come back, also not when opened or shown again. (A deletion can be undone.) */
+    @Query(
+        """UPDATE tasks SET remindingFor = NULL WHERE remindingFor IS NOT NULL
+           AND (done = 1 OR listId IN (SELECT id FROM task_lists WHERE hidden = 1))""",
+    )
+    suspend fun forgetReminding()
 }

@@ -96,6 +96,14 @@
     <!-- Task page -->
     <string name="delete_task">Delete task</string>
     <string name="delete_task_title">Delete this task?</string>
+    <plurals name="tick_ask_title">
+        <item quantity="one">Also tick its open subtask?</item>
+        <item quantity="other">Also tick its %d open subtasks?</item>
+    </plurals>
+    <string name="tick_ask_text">You\'re ticking “%s”.</string>
+    <string name="tick_ask_all">All</string>
+    <string name="tick_ask_only">Only this task</string>
+    <string name="from_done_task">from “%s” (done)</string>
     <plurals name="delete_task_with_subtasks">
         <item quantity="one">Delete this task and its subtask?</item>
         <item quantity="other">Delete this task and its %d subtasks?</item>

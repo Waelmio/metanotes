@@ -10,7 +10,9 @@ import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
 import app.metanotes.data.TimeZoneSource
+import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.NotesDatabase
+import app.metanotes.data.db.TaskEntity
 import app.metanotes.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,7 @@ class ReminderScheduler @Inject constructor(
     private val db: NotesDatabase,
     private val settings: AppSettings,
     private val notifier: ReminderNotifier,
+    private val repo: TasksRepository,
     private val clock: Clock,
     private val zone: TimeZoneSource,
     @param:ApplicationScope private val appScope: CoroutineScope,
@@ -65,17 +68,27 @@ class ReminderScheduler @Inject constructor(
         val items = rows.map { Reminders.Item(it.id, VTodo.parse(it.ics, z), it.alarmsHandledUntil, it.snoozedUntil) }
         val plan = Reminders.plan(items, now, z, LocalTime.of(minute / 60, minute % 60))
         for (id in plan.ring) {
-            val t = rows.first { it.id == id }
-            val subs = tasks.subtasks(t.listId, t.uid).filter { it.state != app.metanotes.data.db.TaskState.DELETED }
-            val list = db.taskLists().get(t.listId)
-            notifier.show(t, list?.name, subs.count { !it.done }, subs.size, z)
+            show(rows.first { it.id == id }, quiet = false)
             tasks.setAlarmState(id, now, null)
         }
         for (id in plan.quiet) tasks.setAlarmState(id, now, null)
-        // A task that was ticked or deleted elsewhere: its notification goes.
-        val open = rows.map { it.id }.toSet()
-        for (id in notifier.showing()) if (id !in open) notifier.cancel(id)
+        // A task that was ticked or deleted elsewhere: its notification goes. One that got or lost its open
+        // subtasks: its Done now asks, or no longer does.
+        val open = rows.associateBy { it.id }
+        for (id in notifier.showing()) {
+            val t = open[id]
+            if (t == null) notifier.cancel(id)
+            else if (notifier.doneAsks(id) == (repo.openSubtasksWhenTicked(id) == 0)) show(t, quiet = true)
+        }
         setAlarm(plan.next)
+    }
+
+    private suspend fun show(t: TaskEntity, quiet: Boolean) {
+        val subs = tasks.subtasks(t.listId, t.uid)
+        notifier.show(
+            t, db.taskLists().get(t.listId)?.name, subs.count { !it.done }, subs.size, zone.zone(),
+            doneAsks = repo.openSubtasksWhenTicked(t.id) > 0, quiet = quiet,
+        )
     }
 
     /** "Snooze 15 min" and "Later…": rings once more at [at] (this phone only). */

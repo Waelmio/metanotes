@@ -63,17 +63,21 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val open = intent.getLongExtra(EXTRA_OPEN_TASK, -1L)
         val later = intent.getLongExtra(EXTRA_LATER_TASK, -1L)
+        val done = intent.getLongExtra(EXTRA_DONE_TASK, -1L)
         when {
+            done >= 0 -> openTask.value = OpenTask(done, later = false, tick = true)
             later >= 0 -> openTask.value = OpenTask(later, later = true)
             open >= 0 -> openTask.value = OpenTask(open, later = false)
         }
         intent.removeExtra(EXTRA_OPEN_TASK)
         intent.removeExtra(EXTRA_LATER_TASK)
+        intent.removeExtra(EXTRA_DONE_TASK)
     }
 
     companion object {
         const val EXTRA_OPEN_TASK = "app.metanotes.open_task"
         const val EXTRA_LATER_TASK = "app.metanotes.later_task"
+        const val EXTRA_DONE_TASK = "app.metanotes.done_task"
 
         // The same see-through bars Android's edge-to-edge uses by default.
         private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)

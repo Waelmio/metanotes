@@ -36,7 +36,11 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
 
     fun enabled(): Boolean = manager.areNotificationsEnabled()
 
-    fun show(task: TaskEntity, listName: String?, subtasksOpen: Int, subtasksAll: Int, zone: ZoneId) {
+    /**
+     * [doneAsks]: Done opens the task page with the "open subtasks" question, as a notification can't ask.
+     * [quiet]: puts a new version in place of the one showing, without sound.
+     */
+    fun show(task: TaskEntity, listName: String?, subtasksOpen: Int, subtasksAll: Int, zone: ZoneId, doneAsks: Boolean = false, quiet: Boolean = false) {
         if (!enabled()) return
         createChannel()
         val v = VTodo.parse(task.ics, zone)
@@ -64,9 +68,10 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setWhen(Instant.now().toEpochMilli())
             .setAutoCancel(true)
-            .addExtras(android.os.Bundle().apply { putLong(EXTRA_TASK, task.id) })
+            .addExtras(android.os.Bundle().apply { putLong(EXTRA_TASK, task.id); putBoolean(EXTRA_DONE_ASKS, doneAsks) })
+            .setSilent(quiet)
             .setContentIntent(activity(task.id, MainActivity.EXTRA_OPEN_TASK, 0))
-            .addAction(0, context.getString(R.string.reminder_done), action(task.id, ReminderActionReceiver.DONE))
+            .addAction(0, context.getString(R.string.reminder_done), if (doneAsks) activity(task.id, MainActivity.EXTRA_DONE_TASK, 2) else action(task.id, ReminderActionReceiver.DONE))
             .addAction(0, context.getString(R.string.reminder_snooze), action(task.id, ReminderActionReceiver.SNOOZE))
             .addAction(0, context.getString(R.string.reminder_later), activity(task.id, MainActivity.EXTRA_LATER_TASK, 1))
             .build()
@@ -82,6 +87,10 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
     /** The tasks whose notification is showing. */
     fun showing(): List<Long> = context.getSystemService(NotificationManager::class.java).activeNotifications
         .filter { it.tag == TAG }.map { it.notification.extras.getLong(EXTRA_TASK, -1L) }.filter { it >= 0 }
+
+    /** Whether the notification showing for this task has the Done that asks; null when none is showing. */
+    fun doneAsks(taskId: Long): Boolean? = context.getSystemService(NotificationManager::class.java).activeNotifications
+        .firstOrNull { it.tag == TAG && it.id == notificationId(taskId) }?.notification?.extras?.getBoolean(EXTRA_DONE_ASKS)
 
     private fun notificationId(taskId: Long): Int = (taskId xor (taskId ushr 32)).toInt()
 
@@ -103,5 +112,6 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
         const val CHANNEL = "reminders"
         const val TAG = "task"
         const val EXTRA_TASK = "app.metanotes.task"
+        private const val EXTRA_DONE_ASKS = "app.metanotes.done_asks"
     }
 }

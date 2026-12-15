@@ -462,7 +462,7 @@ fun TaskLine(
                 else DueText.label(d, r.dueMinute, today, use24h, words)
             }
             val tags = TaskViews.tagsOf(r)
-            if (list != null || dueText != null || r.hasAlarms || item.subsTotal > 0 || tags.isNotEmpty() || r.inConflict || r.repeats) {
+            if (list != null || dueText != null || r.hasAlarms || item.subsTotal > 0 || tags.isNotEmpty() || r.inConflict || r.repeats || item.doneParent != null) {
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (list != null) {
                         Box(Modifier.size(8.dp).background(listColor(list), CircleShape))
@@ -477,6 +477,9 @@ fun TaskLine(
                             Icon(painterResource(R.drawable.ic_subtask), null, Modifier.size(15.dp), tint = c.onSurfaceVariant)
                             Text(stringResource(R.string.subtasks_count, item.subsDone, item.subsTotal), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 3.dp))
                         }
+                    }
+                    item.doneParent?.let { p ->
+                        Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = 13.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (r.inConflict) Icon(painterResource(R.drawable.ic_warning), stringResource(R.string.conflict_mark), Modifier.size(15.dp), tint = extra.attention)

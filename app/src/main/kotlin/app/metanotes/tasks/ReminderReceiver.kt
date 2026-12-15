@@ -54,8 +54,12 @@ class ReminderActionReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     DONE -> {
-                        notifier.cancel(id)
-                        tasks.setDone(id, true)
+                        // Open subtasks added a moment ago: not ticked unasked. run() gives the notification
+                        // the Done that opens the question.
+                        if (tasks.openSubtasksWhenTicked(id) == 0) {
+                            notifier.cancel(id)
+                            tasks.setDone(id, true)
+                        }
                         scheduler.run()
                     }
                     SNOOZE -> scheduler.snooze(id, System.currentTimeMillis() + 15 * 60_000L)

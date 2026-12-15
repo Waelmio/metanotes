@@ -3,6 +3,10 @@ package app.metanotes.navigation
 import androidx.compose.runtime.Composable
 import app.metanotes.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.layout.Row
+import app.metanotes.tasks.TickAnswer
+import app.metanotes.tasks.TickQuestion
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
@@ -53,8 +57,11 @@ data object Settings : NavKey
 @Serializable
 data class TaskDetail(val taskId: Long, val later: Boolean = false) : NavKey
 
-/** A task a reminder notification asks to open; [later]: with the "Remind me again" sheet up. */
-data class OpenTask(val taskId: Long, val later: Boolean)
+/**
+ * A task a reminder notification asks to open; [later]: with the "Remind me again" sheet up; [tick]: Done was
+ * tapped, so it is ticked, after the question about its open subtasks.
+ */
+data class OpenTask(val taskId: Long, val later: Boolean, val tick: Boolean = false)
 
 /** Search across the notes (opened from the home's search bar). */
 @Serializable
@@ -119,8 +126,11 @@ fun AppNavigation(openTask: OpenTask? = null, onTaskOpened: () -> Unit = {}, roo
     when (val s = state) {
         RootState.Loading -> Unit
         RootState.NoAccount -> SetupNavigation(root)
-        is RootState.Ready -> NotesNavigation(openTask, onTaskOpened)
+        is RootState.Ready -> NotesNavigation(openTask, onTaskOpened, onTick = { root.ticks.setDone(it, true) })
     }
+    // A tick box anywhere, on a task with open subtasks.
+    val tick by root.ticks.question.collectAsStateWithLifecycle()
+    tick?.let { TickDialog(it, onAnswer = { a -> root.ticks.answer(a) }) }
     // "Sync now" away from Wi-Fi, with "Only on Wi-Fi" on: one question, whichever screen asked.
     val ask by root.askWithoutWifi.collectAsStateWithLifecycle()
     if (ask) {
@@ -132,6 +142,22 @@ fun AppNavigation(openTask: OpenTask? = null, onTaskOpened: () -> Unit = {}, roo
             dismissButton = { TextButton(onClick = { root.answerWithoutWifi(false) }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+@Composable
+private fun TickDialog(q: TickQuestion, onAnswer: (TickAnswer) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onAnswer(TickAnswer.CANCEL) },
+        title = { Text(pluralStringResource(R.plurals.tick_ask_title, q.openSubtasks, q.openSubtasks)) },
+        text = { Text(stringResource(R.string.tick_ask_text, q.title.ifBlank { stringResource(R.string.untitled) })) },
+        confirmButton = { TextButton(onClick = { onAnswer(TickAnswer.ALL) }) { Text(stringResource(R.string.tick_ask_all)) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onAnswer(TickAnswer.CANCEL) }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { onAnswer(TickAnswer.ONLY_THIS) }) { Text(stringResource(R.string.tick_ask_only)) }
+            }
+        },
+    )
 }
 
 /** Setup while there is no account. Once an account exists, [AppNavigation] shows the notes instead. */
@@ -153,13 +179,14 @@ private fun SetupNavigation(root: RootViewModel) {
 }
 
 @Composable
-private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit) {
+private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTick: (Long) -> Unit) {
     val backStack = rememberNavBackStack(NotesHome)
     androidx.compose.runtime.LaunchedEffect(openTask) {
         if (openTask != null) {
             // Whatever was open stays below; the task goes on top (its old page, if open, is replaced).
             backStack.removeAll { it is TaskDetail && it.taskId == openTask.taskId }
             backStack.add(TaskDetail(openTask.taskId, openTask.later))
+            if (openTask.tick) onTick(openTask.taskId)
             onTaskOpened()
         }
     }

@@ -6,6 +6,7 @@ import app.metanotes.data.NotesRepository
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
 import app.metanotes.sync.SyncScheduler
+import app.metanotes.tasks.TaskTicks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,7 +24,7 @@ sealed interface RootState {
 }
 
 @HiltViewModel
-class RootViewModel @Inject constructor(private val repo: NotesRepository, private val sync: SyncScheduler) : ViewModel() {
+class RootViewModel @Inject constructor(private val repo: NotesRepository, private val sync: SyncScheduler, val ticks: TaskTicks) : ViewModel() {
     val state: StateFlow<RootState> = repo.currentAccount
         .map { if (it == null) RootState.NoAccount else RootState.Ready(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, RootState.Loading)

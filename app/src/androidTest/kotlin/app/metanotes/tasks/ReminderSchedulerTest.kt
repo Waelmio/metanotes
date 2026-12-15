@@ -61,7 +61,7 @@ class ReminderSchedulerTest {
         storeFile = File(context.cacheDir, "reminder-test-${System.nanoTime()}.preferences_pb")
         val settings = AppSettings(PreferenceDataStoreFactory.create(scope = scope) { storeFile })
         notifier = ReminderNotifier(context)
-        scheduler = ReminderScheduler(context, db, settings, notifier, clock, TimeZoneSource { zone }, scope)
+        scheduler = ReminderScheduler(context, db, settings, notifier, repo, clock, TimeZoneSource { zone }, scope)
         val account = NotesRepository(db, clock).createLocalAccount()
         listId = db.taskLists().insert(TaskListEntity(accountId = account, name = "Home"))
     }
@@ -122,6 +122,28 @@ class ReminderSchedulerTest {
         assertTrue(id !in notifier.showing())
         // Kept in the task all the same.
         assertEquals(1, VTodo.parse(db.tasks().get(id)!!.ics)!!.alarms.size)
+    }
+
+    /** A notification can't ask: with open subtasks its Done opens the app, also when they change while it shows. */
+    @Test
+    fun doneAsksWhileThereAreOpenSubtasks() = runTest {
+        val id = task("Trip", Instant.parse("2026-12-14T16:30:00Z"))
+        now = Instant.parse("2026-12-14T16:30:00Z").toEpochMilli()
+        scheduler.run()
+        if (!notifier.enabled()) return@runTest
+        assertEquals(false, awaitDoneAsks(id, false))
+        val sub = repo.add(listId, "Hotel", null, emptyList(), 0, db.tasks().get(id)!!.uid)!!
+        scheduler.run()
+        assertEquals(true, awaitDoneAsks(id, true))
+        repo.setDone(sub, true)
+        scheduler.run()
+        assertEquals(false, awaitDoneAsks(id, false))
+    }
+
+    /** Android shows a notification a moment after it is posted. */
+    private fun awaitDoneAsks(id: Long, want: Boolean): Boolean? {
+        repeat(50) { if (notifier.doneAsks(id) == want) return want else Thread.sleep(50) }
+        return notifier.doneAsks(id)
     }
 
     @Test

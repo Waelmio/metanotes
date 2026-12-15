@@ -70,6 +70,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     private val settings: app.metanotes.data.AppSettings,
     private val reminders: app.metanotes.tasks.ReminderScheduler,
     private val notifier: app.metanotes.tasks.ReminderNotifier,
+    private val ticks: app.metanotes.tasks.TaskTicks,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     @AssistedFactory
@@ -161,8 +162,8 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     fun notificationsOn(): Boolean = notifier.enabled()
 
-    fun setDone(done: Boolean) = appScope.launch { repo.setDone(taskId, done) }
-    fun setSubDone(id: Long, done: Boolean) = appScope.launch { repo.setDone(id, done) }
+    fun setDone(done: Boolean) = ticks.setDone(taskId, done)
+    fun setSubDone(id: Long, done: Boolean) = ticks.setDone(id, done)
     fun setDue(t: TaskTime?) = change { ICalEdit.due(it, t) }
     fun setStart(t: TaskTime?) = change { ICalEdit.start(it, t) }
     fun setPriority(p: Int) = change { ICalEdit.priority(it, p) }

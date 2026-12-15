@@ -155,18 +155,17 @@ class TasksRepository @Inject constructor(
 
     /**
      * Ticks or unticks a task (choice 11 and 16). Ticking a repeating task with a simple rule moves it to its
-     * next date instead; ticking a task ticks its open subtasks; unticking a subtask unticks the tasks above it.
+     * next date instead; ticking a task also ticks its open subtasks, unless [withSubtasks] is false (the app asks,
+     * see [openSubtasksWhenTicked]); unticking a subtask unticks the tasks above it.
      */
-    suspend fun setDone(id: Long, done: Boolean) {
+    suspend fun setDone(id: Long, done: Boolean, withSubtasks: Boolean = true) {
         val listId = db.withTransaction {
             val t = tasks.get(id) ?: return@withTransaction null
             val now = Instant.ofEpochMilli(clock.now())
             if (done) {
                 val v = VTodo.parse(t.ics, zone.zone()) ?: return@withTransaction null
-                val rule = v.rrule
-                val from = (v.due ?: v.start)?.dayHere(zone.zone())
-                val next = if (rule != null && from != null) Repeats.next(rule, from) else null
-                if (next is Repeats.Next.Moved) {
+                val next = movesTo(v)
+                if (next != null) {
                     editInside(id) { ics ->
                         var s = ICalEdit.rrule(ics, next.rrule)
                         v.due?.let { s = ICalEdit.due(s, it.plusDays(next.days)) }
@@ -176,7 +175,7 @@ class TasksRepository @Inject constructor(
                     tasks.get(id)?.let { tasks.update(it.copy(snoozedUntil = null)) }
                 } else {
                     editInside(id) { ICalEdit.done(it, true, now) }
-                    for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }
+                    if (withSubtasks) for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }
                 }
             } else {
                 editInside(id) { ICalEdit.done(it, false, now) }
@@ -190,6 +189,26 @@ class TasksRepository @Inject constructor(
             t.listId
         } ?: return
         changed(listId)
+    }
+
+    /** Where ticking moves a repeating task with a simple rule to, or null when ticking closes the task. */
+    private fun movesTo(v: VTodo): Repeats.Next.Moved? {
+        val rule = v.rrule ?: return null
+        val from = (v.due ?: v.start)?.dayHere(zone.zone()) ?: return null
+        return Repeats.next(rule, from) as? Repeats.Next.Moved
+    }
+
+    /**
+     * How many open subtasks (at any depth) ticking this task would leave or take along: the app asks when there
+     * are any. 0 when it is already done, or only moves to its next date.
+     */
+    suspend fun openSubtasksWhenTicked(id: Long): Int {
+        val t = tasks.get(id) ?: return 0
+        if (t.done || t.state == TaskState.DELETED || lists.get(t.listId)?.writable != true) return 0
+        val open = openSubtasks(t).size
+        if (open == 0) return 0
+        val v = VTodo.parse(t.ics, zone.zone()) ?: return 0
+        return if (movesTo(v) != null) 0 else open
     }
 
     /** The task's subtasks, theirs, and so on (not deleted). */

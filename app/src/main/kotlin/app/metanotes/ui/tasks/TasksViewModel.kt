@@ -19,6 +19,7 @@ import app.metanotes.di.ApplicationScope
 import app.metanotes.sync.NotesSync
 import app.metanotes.sync.SyncScheduler
 import app.metanotes.sync.SyncStatus
+import app.metanotes.tasks.TaskTicks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -75,6 +76,7 @@ class TasksViewModel @Inject constructor(
     private val settings: AppSettings,
     private val scheduler: SyncScheduler,
     private val undo: TaskUndo,
+    private val ticks: TaskTicks,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -121,7 +123,7 @@ class TasksViewModel @Inject constructor(
     fun turnOn() = ui.value.account?.let { a -> appScope.launch { repo.turnOn(a.id) } }
 
     // The changes outlive the screen (a tick right before leaving still counts).
-    fun setDone(id: Long, done: Boolean) = appScope.launch { repo.setDone(id, done) }
+    fun setDone(id: Long, done: Boolean) = ticks.setDone(id, done)
 
     fun setOrder(o: TaskOrder) = viewModelScope.launch { settings.setTaskOrder(o) }
 

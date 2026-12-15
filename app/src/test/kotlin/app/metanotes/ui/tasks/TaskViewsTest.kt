@@ -56,6 +56,27 @@ class TaskViewsTest {
         assertEquals(listOf("Newer done", "Old done"), v.completed.map { it.row.summary })
     }
 
+    /** "Only this task": its open subtasks don't vanish under "Completed". */
+    @Test fun openSubtasksOfADoneTaskStandOnTheirOwn() {
+        val rows = listOf(
+            row("Trip", done = true),
+            row("Hotel", parent = "Trip"),
+            row("Compare prices", parent = "Hotel"),
+            row("Train", parent = "Trip", done = true),
+            row("Seats", parent = "Train", due = t),
+            row("Other"),
+        )
+        val v = TaskViews.listView(rows, 1)
+        assertEquals(
+            listOf(Triple("Seats", 0, "Train"), Triple("Hotel", 0, "Trip"), Triple("Compare prices", 1, null), Triple("Other", 0, null)),
+            v.open.map { Triple(it.row.summary, it.depth, it.doneParent) },
+        )
+        assertEquals(listOf("Trip"), v.completed.map { it.row.summary })
+        val d = TaskViews.byDate(rows, today)
+        assertEquals(listOf("Seats"), d.first { it.group == DateGroup.TODAY }.items.map { it.row.summary })
+        assertEquals(listOf("Hotel", "Other"), d.first { it.group == DateGroup.NO_DATE }.items.map { it.row.summary })
+    }
+
     @Test fun byDateGroupsAndFilters() {
         val rows = listOf(
             row("Renew passport photo", list = 2, due = t - 2),

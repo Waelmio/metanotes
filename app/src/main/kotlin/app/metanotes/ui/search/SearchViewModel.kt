@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.TasksRepository
+import app.metanotes.tasks.TaskTicks
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.NoteState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -63,7 +64,11 @@ sealed interface FolderFilter {
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
-class SearchViewModel @Inject constructor(private val repo: NotesRepository, private val tasks: TasksRepository) : ViewModel() {
+class SearchViewModel @Inject constructor(
+    private val repo: NotesRepository,
+    private val tasks: TasksRepository,
+    private val ticks: TaskTicks,
+) : ViewModel() {
     val query = MutableStateFlow("")
     val kind = MutableStateFlow(SearchKind.ALL)
     val folder = MutableStateFlow<FolderFilter>(FolderFilter.Any)
@@ -124,7 +129,7 @@ class SearchViewModel @Inject constructor(private val repo: NotesRepository, pri
         .stateIn(viewModelScope, SharingStarted.Eagerly, TaskResults())
 
     fun setDone(id: Long, done: Boolean) {
-        viewModelScope.launch { tasks.setDone(id, done) }
+        ticks.setDone(id, done)
     }
 
     fun clear() {

@@ -15,6 +15,8 @@ data class TaskItem(
     /** Direct subtasks: done and all. */
     val subsDone: Int = 0,
     val subsTotal: Int = 0,
+    /** The done task this open one belongs to: it stands on its own in the views, so it says where it is from. */
+    val doneParent: String? = null,
 )
 
 /** The Lists view of one list. */
@@ -73,9 +75,25 @@ object TaskViews {
         }
     }
 
-    private fun item(r: TaskRow, depth: Int, kids: Map<String, List<TaskRow>>): TaskItem {
+    /**
+     * Open subtasks left under a done task ("Only this task"), with that task. They would be hidden under
+     * "Completed", so the views show them like tasks of their own. The ones below another open task stay there.
+     */
+    private fun leftOpen(top: List<TaskRow>, kids: Map<String, List<TaskRow>>): Map<TaskRow, TaskRow> {
+        val out = LinkedHashMap<TaskRow, TaskRow>()
+        val seen = HashSet<Long>()
+        val queue = ArrayDeque(top.filter { it.done })
+        while (queue.isNotEmpty()) {
+            val p = queue.removeFirst()
+            if (!seen.add(p.id)) continue
+            for (k in kids[p.uid].orEmpty()) if (k.done) queue += k else out[k] = p
+        }
+        return out
+    }
+
+    private fun item(r: TaskRow, depth: Int, kids: Map<String, List<TaskRow>>, parent: TaskRow? = null): TaskItem {
         val k = kids[r.uid].orEmpty()
-        return TaskItem(r, depth, k.count { it.done }, k.size)
+        return TaskItem(r, depth, k.count { it.done }, k.size, parent?.summary)
     }
 
     /** One list, open tasks and their subtasks in [order] (by due date, or [MyOrder.order]). */
@@ -83,27 +101,30 @@ object TaskViews {
         val inList = rows.filter { it.listId == listId }
         val kids = children(inList)
         val top = topLevel(inList)
+        val left = leftOpen(top, kids)
         val open = ArrayList<TaskItem>()
         val seen = HashSet<Long>()
         fun add(r: TaskRow, depth: Int) {
             if (!seen.add(r.id)) return
-            open += item(r, depth, kids)
+            open += item(r, depth, kids, left[r])
             if (r.hideSubtasks) return
             val k = kids[r.uid].orEmpty()
             for (c in k.filter { !it.done }.sortedWith(order) + k.filter { it.done }.sortedWith(doneOrder)) add(c, depth + 1)
         }
-        for (r in top.filter { !it.done }.sortedWith(order)) add(r, 0)
+        for (r in (top.filter { !it.done } + left.keys).sortedWith(order)) add(r, 0)
         val completed = top.filter { it.done }.sortedWith(doneOrder).map { item(it, 0, kids) }
         return ListView(open, completed)
     }
 
     /**
-     * Every open task by due date (choice 34): top-level tasks, and subtasks that have a due date of their own;
+     * Every open task by due date (choice 34): top-level tasks, subtasks left open under a done task, and subtasks that have a due date of their own;
      * subtasks without one show only in their task's count.
      */
     fun byDate(rows: List<TaskRow>, today: LocalDate, filter: DateFilter = DateFilter()): List<DateSection> {
         val kids = rows.groupBy { it.listId }.values.flatMap { children(it).entries }.associate { it.key to it.value }
-        val tops = rows.groupBy { it.listId }.values.flatMap { topLevel(it) }.map { it.id }.toSet()
+        val topRows = rows.groupBy { it.listId }.values.flatMap { topLevel(it) }
+        val left = leftOpen(topRows, kids)
+        val tops = (topRows + left.keys).map { it.id }.toSet()
         val t = today.toEpochDay()
         val shown = rows.filter { !it.done && (it.id in tops || it.dueDay != null) }
             .filter { !filter.highOnly || band(it.priority) == Band.HIGH }
@@ -117,7 +138,7 @@ object TaskViews {
                 else -> DateGroup.LATER
             }
         }
-        return shown.groupBy(::group).toSortedMap().map { (g, list) -> DateSection(g, list.sortedWith(order).map { item(it, 0, kids) }) }
+        return shown.groupBy(::group).toSortedMap().map { (g, list) -> DateSection(g, list.sortedWith(order).map { item(it, 0, kids, left[it]) }) }
     }
 
     fun tagsOf(r: TaskRow): List<String> = r.tags.split('\n').filter { it.isNotBlank() }

@@ -82,7 +82,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.tasks.QuickAddParser
 import app.metanotes.tasks.QuickAddSuggest
 import java.time.Instant
@@ -117,7 +119,9 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     val today = now.toLocalDate()
     val parsed = remember(text, tags) { QuickAddParser.parse(text, now, tags) }
     val cursor = if (field.selection.collapsed) field.selection.start else -1
+    val style by vm.quickAddSuggestions.collectAsStateWithLifecycle()
     val suggestions = remember(text, cursor, tags) { QuickAddSuggest.suggest(text, cursor, parsed, tags, now) }
+    val shown = if (style == QuickAddSuggestions.OFF) emptyList() else suggestions
     val lists = ui.lists.filter { it.writable }
     val list = lists.firstOrNull { it.id == listId } ?: lists.firstOrNull()
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
@@ -190,58 +194,63 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
                     )
                 }
             }
-            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    fun label(d: LocalDate, t: LocalTime?) = DueText.label(d.toEpochDay(), t?.let { it.hour * 60 + it.minute }, today, use24h, words, full = true)
-                    val offer = parsed.offer
-                    when {
-                        parsed.date != null -> Chip(label(parsed.date, parsed.time), R.drawable.ic_calendar, on = true) { dialog = "date" }
-                        offer != null -> {
-                            val name = label(offer.date, offer.time)
-                            Chip(stringResource(R.string.quick_add_offer, name), R.drawable.ic_calendar, offered = true, description = stringResource(R.string.quick_add_offer_label, name)) { setLine(offer.line) }
+            // The list lies over the buttons, and its room is always there, so that nothing jumps while typing.
+            Box(if (style == QuickAddSuggestions.LIST) Modifier.heightIn(min = SuggestionListHeight) else Modifier) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        fun label(d: LocalDate, t: LocalTime?) = DueText.label(d.toEpochDay(), t?.let { it.hour * 60 + it.minute }, today, use24h, words, full = true)
+                        val offer = parsed.offer
+                        when {
+                            parsed.date != null -> Chip(label(parsed.date, parsed.time), R.drawable.ic_calendar, on = true) { dialog = "date" }
+                            offer != null -> {
+                                val name = label(offer.date, offer.time)
+                                Chip(stringResource(R.string.quick_add_offer, name), R.drawable.ic_calendar, offered = true, description = stringResource(R.string.quick_add_offer_label, name)) { setLine(offer.line) }
+                            }
+                            else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
                         }
-                        else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
-                    }
-                    Box {
-                        // A date in full words needs the room: then only the flag, so that the list stays in view.
-                        val flagOnly = prio == 0 && (parsed.date != null || offer != null)
-                        val name = stringResource(R.string.quick_add_priority)
-                        Chip(
-                            if (flagOnly) null else if (prio == 0) name else priorityName(prio),
-                            R.drawable.ic_flag, on = prio != 0, description = if (flagOnly) name else null,
-                        ) { dialog = "priority" }
-                        DropdownMenu(expanded = dialog == "priority", onDismissRequest = { dialog = null }) {
-                            for ((p, name) in listOf(1 to R.string.priority_high, 5 to R.string.priority_medium, 9 to R.string.priority_low, 0 to R.string.priority_none)) {
-                                DropdownMenuItem(text = { Text(stringResource(name)) }, onClick = { priority = p; dialog = null })
+                        Box {
+                            // A date in full words needs the room: then only the flag, so that the list stays in view.
+                            val flagOnly = prio == 0 && (parsed.date != null || offer != null)
+                            val name = stringResource(R.string.quick_add_priority)
+                            Chip(
+                                if (flagOnly) null else if (prio == 0) name else priorityName(prio),
+                                R.drawable.ic_flag, on = prio != 0, description = if (flagOnly) name else null,
+                            ) { dialog = "priority" }
+                            DropdownMenu(expanded = dialog == "priority", onDismissRequest = { dialog = null }) {
+                                for ((p, name) in listOf(1 to R.string.priority_high, 5 to R.string.priority_medium, 9 to R.string.priority_low, 0 to R.string.priority_none)) {
+                                    DropdownMenuItem(text = { Text(stringResource(name)) }, onClick = { priority = p; dialog = null })
+                                }
+                            }
+                        }
+                        Box {
+                            if (list != null) Chip(listName(list), dot = listColor(list)) { dialog = "list" }
+                            DropdownMenu(expanded = dialog == "list", onDismissRequest = { dialog = null }) {
+                                for (l in lists) DropdownMenuItem(
+                                    text = { Text(listName(l)) },
+                                    leadingIcon = { Box(Modifier.size(10.dp).background(listColor(l), CircleShape)) },
+                                    onClick = { listId = l.id; dialog = null },
+                                )
                             }
                         }
                     }
-                    Box {
-                        if (list != null) Chip(listName(list), dot = listColor(list)) { dialog = "list" }
-                        DropdownMenu(expanded = dialog == "list", onDismissRequest = { dialog = null }) {
-                            for (l in lists) DropdownMenuItem(
-                                text = { Text(listName(l)) },
-                                leadingIcon = { Box(Modifier.size(10.dp).background(listColor(l), CircleShape)) },
-                                onClick = { listId = l.id; dialog = null },
-                            )
-                        }
+                    val ready = parsed.title.isNotBlank() && list != null
+                    IconButton(onClick = { add(open = true) }, enabled = ready) {
+                        Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.quick_add_more), tint = c.onSurfaceVariant)
                     }
+                    IconButton(
+                        onClick = { add(open = false) },
+                        enabled = ready,
+                        modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ready) c.primary else c.surfaceContainerHigh),
+                    ) { Icon(painterResource(R.drawable.ic_arrow_up), stringResource(R.string.quick_add_add), tint = if (ready) c.onPrimary else c.onSurfaceVariant) }
                 }
-                val ready = parsed.title.isNotBlank() && list != null
-                IconButton(onClick = { add(open = true) }, enabled = ready) {
-                    Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.quick_add_more), tint = c.onSurfaceVariant)
-                }
-                IconButton(
-                    onClick = { add(open = false) },
-                    enabled = ready,
-                    modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ready) c.primary else c.surfaceContainerHigh),
-                ) { Icon(painterResource(R.drawable.ic_arrow_up), stringResource(R.string.quick_add_add), tint = if (ready) c.onPrimary else c.onSurfaceVariant) }
+                if (style == QuickAddSuggestions.LIST && shown.isNotEmpty())
+                    SuggestionList(shown, Modifier.padding(start = 12.dp, end = 104.dp, top = 4.dp).fillMaxWidth(), ::choose)
             }
             // As high with suggestions as without, so that nothing jumps while typing.
-            Box(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                if (suggestions.isNotEmpty()) SuggestionRow(suggestions, ::choose)
+            Box(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = if (style == QuickAddSuggestions.ROW) 48.dp else 24.dp), contentAlignment = Alignment.CenterStart) {
+                if (style == QuickAddSuggestions.ROW && shown.isNotEmpty()) SuggestionRow(shown, ::choose)
                 else if (text.isEmpty()) Text(stringResource(R.string.quick_add_help), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                SuggestionsSpoken(suggestions.isNotEmpty())
+                SuggestionsSpoken(shown.isNotEmpty())
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.metanotes.R
 import app.metanotes.data.AppSettings
+import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.AccountEntity
@@ -70,6 +71,8 @@ class TasksSettingsViewModel @Inject constructor(
     fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }
     val keepReminding: StateFlow<Boolean> = settings.keepReminding.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun setKeepReminding(on: Boolean) = appScope.launch { reminders.setKeepReminding(on) }
+    val suggestions: StateFlow<QuickAddSuggestions> = settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
+    fun setSuggestions(s: QuickAddSuggestions) = viewModelScope.launch { settings.setQuickAddSuggestions(s) }
     fun canRingExactly() = reminders.canRingExactly()
     fun notificationsOn() = notifier.enabled()
 
@@ -128,6 +131,11 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             Value(listName(current))
         }
     }
+    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
+    SettingRow(onClick = { dialog = "suggestions" }) {
+        Label(stringResource(R.string.setting_suggestions), null, Modifier.weight(1f).padding(end = 12.dp))
+        Value(suggestionsName(suggestions))
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val use24h = android.text.format.DateFormat.is24HourFormat(context)
     val allDay by vm.allDayMinute.collectAsStateWithLifecycle()
@@ -177,6 +185,13 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             onPick = { vm.setAllDayMinute(it); dialog = null },
             dismissText = R.string.cancel,
         )
+        "suggestions" -> ChoiceDialog(
+            stringResource(R.string.setting_suggestions),
+            QuickAddSuggestions.entries.map { suggestionsName(it) },
+            suggestions.ordinal,
+            help = stringResource(R.string.setting_suggestions_help),
+            onDismiss = { dialog = null },
+        ) { vm.setSuggestions(QuickAddSuggestions.entries[it]) }
         "list" -> ChoiceDialog(
             stringResource(R.string.settings_default_list),
             lists.map { listName(it) },
@@ -197,3 +212,12 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
         )
     }
 }
+
+@Composable
+private fun suggestionsName(s: QuickAddSuggestions) = stringResource(
+    when (s) {
+        QuickAddSuggestions.ROW -> R.string.setting_suggestions_row
+        QuickAddSuggestions.LIST -> R.string.setting_suggestions_list
+        QuickAddSuggestions.OFF -> R.string.setting_suggestions_off
+    },
+)

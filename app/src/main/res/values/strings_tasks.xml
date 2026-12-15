@@ -86,6 +86,11 @@
     <string name="settings_tasks_on_help_local">Task lists on this phone</string>
     <string name="settings_default_task_view">Default task view</string>
     <string name="settings_default_list">Default list</string>
+    <string name="setting_suggestions">Quick add suggestions</string>
+    <string name="setting_suggestions_row">Above the keyboard</string>
+    <string name="setting_suggestions_list">List under the line</string>
+    <string name="setting_suggestions_off">Off</string>
+    <string name="setting_suggestions_help">What shows after @ (dates), # (tags) and ! (priority) while you type a new task.</string>
     <string name="settings_tasks_off_title">Turn off tasks?</string>
     <string name="settings_tasks_off_text">The task lists leave this phone. They stay in your Nextcloud.</string>
     <string name="settings_tasks_off_text_local">Tasks are hidden. They stay on this phone and come back when you turn tasks on again.</string>

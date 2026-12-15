@@ -6,6 +6,7 @@ import app.metanotes.backend.ical.ICalEdit
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.PendingTaskDelete
@@ -101,6 +102,9 @@ class TasksViewModel @Inject constructor(
             TasksUi(a, sorted, if (hidden.isEmpty()) rows else rows.filter { it.listId !in hidden }, view, shown, default, today, order, loaded = true, someHidden = hidden.isNotEmpty())
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TasksUi())
+
+    val quickAddSuggestions: StateFlow<QuickAddSuggestions> =
+        settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
 
     /** "Completed · N" opened in the Lists view (not remembered). */
     val showCompleted = MutableStateFlow(false)

@@ -30,6 +30,9 @@ enum class TaskView { LISTS, BY_DATE }
 /** The order of tasks inside a list: by due date, or the one set by dragging. */
 enum class TaskOrder { DUE, MINE }
 
+/** How quick add shows what it can finish: a row above the keyboard, a list under the line, or not at all. */
+enum class QuickAddSuggestions { ROW, LIST, OFF }
+
 /** Small app settings kept in DataStore. */
 @Singleton
 class AppSettings @Inject constructor(private val store: DataStore<Preferences>) {
@@ -165,6 +168,14 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
 
     suspend fun setAllDayReminderMinute(minute: Int) {
         store.edit { it[allDayReminderKey] = minute.coerceIn(0, 24 * 60 - 1) }
+    }
+
+    private val suggestionsKey = stringPreferencesKey("quick_add_suggestions")
+
+    val quickAddSuggestions: Flow<QuickAddSuggestions> = store.data.map { p -> p.enumOf(suggestionsKey, QuickAddSuggestions.ROW) }
+
+    suspend fun setQuickAddSuggestions(value: QuickAddSuggestions) {
+        store.edit { it[suggestionsKey] = value.name }
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key<String>, default: E): E =

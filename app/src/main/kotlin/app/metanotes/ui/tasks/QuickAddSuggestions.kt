@@ -1,20 +1,24 @@
 package app.metanotes.ui.tasks
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -63,6 +67,21 @@ fun SuggestionRow(suggestions: List<Suggestion>, onChoose: (Suggestion) -> Unit)
                 s,
                 Modifier.minimumInteractiveComponentSize().heightIn(min = 38.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) { onChoose(s) }
+        }
+    }
+}
+
+/** Three rows and the start of a fourth, which shows that there are more. */
+val SuggestionListHeight = 176.dp
+
+/** The suggestions as a small list under the line: three rows show, the others by scrolling. */
+@Composable
+fun SuggestionList(suggestions: List<Suggestion>, modifier: Modifier, onChoose: (Suggestion) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(suggestions) { state.scrollToItem(0) }
+    Surface(modifier, RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        LazyColumn(Modifier.heightIn(max = SuggestionListHeight - 4.dp), state) {
+            items(suggestions) { s -> SuggestionWords(s, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { onChoose(s) } }
         }
     }
 }

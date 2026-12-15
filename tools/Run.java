@@ -185,9 +185,9 @@ public class Run {
 
     // ---- The signing key ----
 
-    /** Made outside the project, so it can't be committed. keytool asks for the password itself: it passes nowhere else. */
+    /** Made in .secrets, which git ignores. keytool asks for the password itself: it passes nowhere else. */
     static void signingKey() throws Exception {
-        Path dir = HOME.resolve("MetaNotes signing key");
+        Path dir = root.resolve(".secrets");
         Path key = dir.resolve("metanotes-release.p12");
         Path text = dir.resolve("SIGNING_KEY.txt");
         if (Files.exists(key)) {
@@ -203,7 +203,7 @@ public class Run {
         }
         Files.writeString(text, Base64.getEncoder().encodeToString(Files.readAllBytes(key)));
         System.out.println("\nThe key is " + key);
-        System.out.println("Back up that file and its password: without them no later version can update the app on a phone.\n");
+        System.out.println("Back up that file somewhere else, and its password: without them no later version can update the app on a phone.\n");
         System.out.println("On GitHub, in the repository: Settings, Secrets and variables, Actions, New repository secret. Make two:");
         System.out.println("  SIGNING_KEY        everything in " + text);
         System.out.println("  SIGNING_PASSWORD   the password you chose");

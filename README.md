@@ -58,8 +58,27 @@ $ANDROID_HOME/platform-tools/adb shell am start -n app.metanotes.test/app.metano
 
 Phones accept an update only if it is signed with the same key as the installed app. The test version doesn't need this key.
 
-1. **Make the key, once:** `.\run signing-key` (Windows) or `./run signing-key` (Linux). It asks you to choose a password, and puts the key in the folder `MetaNotes signing key` in your home folder.
-2. **Give it to GitHub:** in the repository, *Settings → Secrets and variables → Actions → New repository secret*. Add `SIGNING_KEY` (the content of `SIGNING_KEY.txt`) and `SIGNING_PASSWORD` (your password). Then delete `SIGNING_KEY.txt`.
-3. **Back up `metanotes-release.p12` and the password.** Without them, no new version can update the app on phones that already have it. Never commit the key.
+1. **Make the key, once:** `.\run signing-key` (Windows) or `./run signing-key` (Linux). It asks you to choose a password, and puts the key in the project's `.secrets` folder, which git ignores.
+
+   Or by hand, in the project's folder, with `JAVA_HOME` set as [above](#by-hand):
+
+   **Windows (PowerShell)**
+
+   ```powershell
+   mkdir .secrets
+   & "$env:JAVA_HOME\bin\keytool" -genkeypair -storetype PKCS12 -keystore .secrets\metanotes-release.p12 -alias metanotes -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=MetaNotes"
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\.secrets\metanotes-release.p12")) | Set-Content -NoNewline .secrets\SIGNING_KEY.txt
+   ```
+
+   **Linux**
+
+   ```sh
+   mkdir -m 700 .secrets
+   "$JAVA_HOME/bin/keytool" -genkeypair -storetype PKCS12 -keystore .secrets/metanotes-release.p12 -alias metanotes -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=MetaNotes"
+   base64 -w0 .secrets/metanotes-release.p12 > .secrets/SIGNING_KEY.txt
+   ```
+
+2. **Give it to GitHub:** in the repository, *Settings → Secrets and variables → Actions → New repository secret*. Add `SIGNING_KEY` (the content of `.secrets/SIGNING_KEY.txt`) and `SIGNING_PASSWORD` (your password). Then delete `SIGNING_KEY.txt`.
+3. **Back up `.secrets/metanotes-release.p12` and the password** outside the project: deleting the project's folder deletes the key too. Without them, no new version can update the app on phones that already have it.
 
 To release, publish a release on GitHub with a tag like `v0.2`, higher than the last one. GitHub then builds the signed app and adds `MetaNotes-0.2.apk` to it.

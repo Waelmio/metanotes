@@ -1,4 +1,9 @@
 in-work/
+
+# The key that signs releases (see the README). It must never be committed.
+.secrets/
+*.p12
+
 build/
 .gradle/
 .kotlin/

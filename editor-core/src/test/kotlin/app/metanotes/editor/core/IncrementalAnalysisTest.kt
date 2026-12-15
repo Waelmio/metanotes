@@ -117,6 +117,6 @@ class IncrementalAnalysisTest {
         }
         times.sort()
         println("update() per keystroke on 5000 lines: median %.3f ms".format(times[times.size / 2]))
-        assertTrue(times[times.size / 2] < 2.0)
+        assertTrue(times[times.size / 2] < 2.0 * slack)
     }
 }

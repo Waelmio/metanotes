@@ -4,6 +4,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/**
+ * GitHub's shared machines are slower, and not equally fast each time: there the time limits are 4 times as wide, to
+ * notice only something gone badly slow. The real limits hold on a PC.
+ */
+internal val slack = if (System.getenv("CI") == "true") 4.0 else 1.0
+
 class PerformanceTest {
     @Test
     fun analyse5000LineNoteUnder16ms() {
@@ -13,7 +19,7 @@ class PerformanceTest {
         val times = (1..30).map { MarkdownAnalyzer.analyze(text).durationNanos / 1_000_000.0 }.sorted()
         val median = times[times.size / 2]
         println("analyze(5000 lines): median %.2f ms, min %.2f ms, max %.2f ms".format(median, times.first(), times.last()))
-        assertTrue(median < 16.0, "median $median ms")
+        assertTrue(median < 16.0 * slack, "median $median ms")
     }
 
     /** The lit buttons are worked out after every keystroke and cursor move: that must not be felt in a long note. */
@@ -28,7 +34,7 @@ class PerformanceTest {
         val t1 = System.nanoTime()
         Formatting.active(a, 0, a.text.length)
         println("active styles (5000 lines): %.3f ms at a cursor, %.2f ms for the whole note selected".format(ms, (System.nanoTime() - t1) / 1e6))
-        assertTrue(ms < 1.0, "$ms ms")
+        assertTrue(ms < 1.0 * slack, "$ms ms")
     }
 
     @Test

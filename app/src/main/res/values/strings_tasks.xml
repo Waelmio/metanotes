@@ -59,16 +59,18 @@
 
     <!-- Quick add -->
     <string name="quick_add_hint">New task</string>
-    <string name="quick_add_help">Dates and #tags you type are recognised. Enter adds the task and keeps the field open for the next one.</string>
+    <string name="quick_add_help">Try: Call mum @tomorrow 6pm #family !!</string>
     <string name="quick_add_date">Date</string>
     <string name="quick_add_priority">Priority</string>
-    <string name="quick_add_subtask_of">Subtask of…</string>
-    <string name="quick_add_subtask_of_name">Under: %s</string>
-    <string name="quick_add_no_parent">Not a subtask</string>
     <string name="quick_add_more">More options</string>
     <string name="quick_add_add">Add task</string>
-    <string name="quick_add_date_tap">Tap to keep these words in the title</string>
     <string name="quick_add_no_date">No date</string>
+    <!-- A date typed without an @: "Saturday?" -->
+    <string name="quick_add_offer">%s?</string>
+    <string name="quick_add_offer_label">Set the date: %s</string>
+    <string name="quick_add_pick_date">Pick a date…</string>
+    <string name="quick_add_suggestion">Suggestion: %s</string>
+    <string name="quick_add_suggestions">Suggestions available</string>
     <string name="priority_none">None</string>
     <string name="priority_high">High</string>
     <string name="priority_medium">Medium</string>

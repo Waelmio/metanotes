@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,8 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -34,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
@@ -48,29 +53,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.metanotes.R
-import app.metanotes.data.db.TaskListEntity
 import app.metanotes.tasks.QuickAddParser
+import app.metanotes.tasks.QuickAddSuggest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -79,9 +93,10 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 
 /**
- * Quick add (mockup QuickAdd): the title line marks the dates, #tags and ! it recognised (choice 14); chips for
- * the date (tap: keep the words in the title), priority, list, recognised tags and "Subtask of…"; ⚙ adds the task
- * and opens it in full. Enter adds the task and keeps the sheet open for the next one.
+ * Quick add (mockup QuickAdd): one line that marks the @dates, #tags and ! it recognised. The line is the only
+ * truth: the Date button shows what the line says, and what is picked there is written into the line. A date typed
+ * without an @ is offered on the button. Below: what can be finished ([QuickAddSuggest]), or the help text.
+ * ⚙ adds the task and opens it in full. Enter adds it and keeps the sheet open for the next one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,133 +104,159 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     val c = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf(TextFieldValue("")) }
-    var ignoreDate by rememberSaveable { mutableStateOf(false) }
-    var pickedDate by rememberSaveable { mutableStateOf<Long?>(null) }
-    var pickedMinute by rememberSaveable { mutableStateOf<Int?>(null) }
+    val field = rememberTextFieldState()
+    val text = field.text.toString()
     var priority by rememberSaveable { mutableStateOf<Int?>(null) }
     var listId by rememberSaveable { mutableStateOf(startList) }
-    var parentUid by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     val focus = remember { FocusRequester() }
-    val now = remember(text.text) { LocalDateTime.now() }
-    val parsed = remember(text.text, ignoreDate) { QuickAddParser.parse(text.text, now, ignoreDate) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val tags = remember(ui.rows) { TaskViews.allTags(ui.rows) }
+    val now = remember(text) { LocalDateTime.now() }
+    val today = now.toLocalDate()
+    val parsed = remember(text, tags) { QuickAddParser.parse(text, now, tags) }
+    val cursor = if (field.selection.collapsed) field.selection.start else -1
+    val suggestions = remember(text, cursor, tags) { QuickAddSuggest.suggest(text, cursor, parsed, tags, now) }
     val lists = ui.lists.filter { it.writable }
     val list = lists.firstOrNull { it.id == listId } ?: lists.firstOrNull()
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
     val words = dueWords()
-    val date: LocalDate? = parsed.date ?: pickedDate?.let { LocalDate.ofEpochDay(it) }
-    val time: LocalTime? = if (parsed.date != null) parsed.time else pickedMinute?.let { LocalTime.of(it / 60, it % 60) }
     val prio = priority ?: parsed.priority
-    val parents = remember(ui.rows, list?.id) {
-        ui.rows.filter { it.listId == list?.id && !it.done }.sortedWith(if (ui.order == app.metanotes.data.TaskOrder.MINE) MyOrder.order else TaskViews.order)
+
+    fun setLine(line: String, at: Int = line.length) = field.edit {
+        replace(0, length, line)
+        placeCursorBeforeCharAt(at.coerceIn(0, length))
+    }
+
+    /** Where a picked date goes: instead of the half-typed "@sa", or of the date the line has. */
+    fun datePlace(): QuickAddParser.Part? =
+        suggestions.firstOrNull { it.kind == QuickAddSuggest.Kind.PICK_DATE || it.kind == QuickAddSuggest.Kind.DATE }
+            ?.let { QuickAddParser.Part(it.start, it.end, QuickAddParser.Kind.DATE) } ?: parsed.datePart
+
+    fun picked(day: Long, minute: Int?) {
+        setLine(QuickAddParser.withDate(text, datePlace(), LocalDate.ofEpochDay(day), minute?.let { LocalTime.of(it / 60, it % 60) }, today, use24h))
+        dialog = null
+    }
+
+    fun choose(s: QuickAddSuggest.Suggestion) {
+        if (s.kind == QuickAddSuggest.Kind.PICK_DATE) dialog = "date"
+        else QuickAddSuggest.accept(text, s).let { setLine(it.text, it.cursor) }
     }
 
     fun add(open: Boolean) {
         val l = list ?: return
         if (parsed.title.isBlank()) return
         scope.launch {
-            val id = vm.add(l.id, parsed.title, date, time, parsed.tags, prio, parentUid)
-            text = TextFieldValue("")
-            ignoreDate = false
-            pickedDate = null
-            pickedMinute = null
+            val id = vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, null)
+            field.clearText()
             priority = null
             if (open && id != null) onOpenTask(id)
         }
     }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // Back from the calendar: go on typing.
+    var wasPicking by remember { mutableStateOf(false) }
+    LaunchedEffect(dialog) {
+        val picking = dialog == "date" || dialog == "time"
+        if (wasPicking && !picking) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+        wasPicking = picking
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).imePadding()) {
-            Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.padding(top = 16.dp, bottom = 8.dp).imePadding()) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
                 Box(Modifier.padding(top = 3.dp).size(22.dp).border(2.dp, c.onSurfaceVariant, CircleShape))
+                val lineStyle = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, color = c.onSurface)
                 val mark = SpanStyle(color = c.primary, background = c.primaryContainer)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
-                    if (text.text.isEmpty()) Text(stringResource(R.string.quick_add_hint), fontSize = 18.sp, color = c.onSurfaceVariant)
+                    if (text.isEmpty()) Text(stringResource(R.string.quick_add_hint), style = lineStyle, color = c.onSurfaceVariant)
                     BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        textStyle = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, color = c.onSurface),
+                        state = field,
+                        inputTransformation = NoLineBreaks,
+                        outputTransformation = remember(tags, mark) { Marks(tags, mark) },
+                        textStyle = lineStyle,
                         cursorBrush = SolidColor(c.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { add(open = false) }),
-                        singleLine = true,
-                        visualTransformation = remember(parsed, mark) { Marks(parsed, mark) },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        onKeyboardAction = { add(open = false) },
+                        lineLimits = TextFieldLineLimits.MultiLine(1, 3),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+                            // A real keyboard's Enter would start a new line.
+                            (it.key == Key.Enter || it.key == Key.NumPadEnter).also { enter -> if (enter && it.type == KeyEventType.KeyDown) add(open = false) }
+                        },
                     )
                 }
             }
-            Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    parsed.date != null -> Chip(
-                        DueText.label(parsed.date!!.toEpochDay(), parsed.time?.let { it.hour * 60 + it.minute }, now.toLocalDate(), use24h, words),
-                        R.drawable.ic_calendar, on = true,
-                    ) { ignoreDate = true }
-                    pickedDate != null -> Chip(DueText.label(pickedDate!!, pickedMinute, now.toLocalDate(), use24h, words), R.drawable.ic_calendar, on = true) { dialog = "date" }
-                    else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
-                }
-                Box {
-                    Chip(
-                        if (prio == 0) stringResource(R.string.quick_add_priority) else priorityName(prio),
-                        R.drawable.ic_flag, on = prio != 0,
-                    ) { dialog = "priority" }
-                    DropdownMenu(expanded = dialog == "priority", onDismissRequest = { dialog = null }) {
-                        for ((p, name) in listOf(1 to R.string.priority_high, 5 to R.string.priority_medium, 9 to R.string.priority_low, 0 to R.string.priority_none)) {
-                            DropdownMenuItem(text = { Text(stringResource(name)) }, onClick = { priority = p; dialog = null })
+            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    fun label(d: LocalDate, t: LocalTime?) = DueText.label(d.toEpochDay(), t?.let { it.hour * 60 + it.minute }, today, use24h, words, full = true)
+                    val offer = parsed.offer
+                    when {
+                        parsed.date != null -> Chip(label(parsed.date, parsed.time), R.drawable.ic_calendar, on = true) { dialog = "date" }
+                        offer != null -> {
+                            val name = label(offer.date, offer.time)
+                            Chip(stringResource(R.string.quick_add_offer, name), R.drawable.ic_calendar, offered = true, description = stringResource(R.string.quick_add_offer_label, name)) { setLine(offer.line) }
                         }
+                        else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
                     }
-                }
-                Box {
-                    if (list != null) Chip(listName(list), dot = listColor(list)) { dialog = "list" }
-                    DropdownMenu(expanded = dialog == "list", onDismissRequest = { dialog = null }) {
-                        for (l in lists) DropdownMenuItem(
-                            text = { Text(listName(l)) },
-                            leadingIcon = { Box(Modifier.size(10.dp).background(listColor(l), CircleShape)) },
-                            onClick = { listId = l.id; parentUid = null; dialog = null },
-                        )
-                    }
-                }
-            }
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (t in parsed.tags) Chip("#$t", on = true) {}
                     Box {
-                        val parent = parents.firstOrNull { it.uid == parentUid }
+                        // A date in full words needs the room: then only the flag, so that the list stays in view.
+                        val flagOnly = prio == 0 && (parsed.date != null || offer != null)
+                        val name = stringResource(R.string.quick_add_priority)
                         Chip(
-                            parent?.let { stringResource(R.string.quick_add_subtask_of_name, it.summary) } ?: stringResource(R.string.quick_add_subtask_of),
-                            R.drawable.ic_subtask, on = parent != null,
-                        ) { dialog = "parent" }
-                        DropdownMenu(expanded = dialog == "parent", onDismissRequest = { dialog = null }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.quick_add_no_parent)) }, onClick = { parentUid = null; dialog = null })
-                            for (p in parents.take(40)) DropdownMenuItem(text = { Text(p.summary, maxLines = 1) }, onClick = { parentUid = p.uid; dialog = null })
+                            if (flagOnly) null else if (prio == 0) name else priorityName(prio),
+                            R.drawable.ic_flag, on = prio != 0, description = if (flagOnly) name else null,
+                        ) { dialog = "priority" }
+                        DropdownMenu(expanded = dialog == "priority", onDismissRequest = { dialog = null }) {
+                            for ((p, name) in listOf(1 to R.string.priority_high, 5 to R.string.priority_medium, 9 to R.string.priority_low, 0 to R.string.priority_none)) {
+                                DropdownMenuItem(text = { Text(stringResource(name)) }, onClick = { priority = p; dialog = null })
+                            }
+                        }
+                    }
+                    Box {
+                        if (list != null) Chip(listName(list), dot = listColor(list)) { dialog = "list" }
+                        DropdownMenu(expanded = dialog == "list", onDismissRequest = { dialog = null }) {
+                            for (l in lists) DropdownMenuItem(
+                                text = { Text(listName(l)) },
+                                leadingIcon = { Box(Modifier.size(10.dp).background(listColor(l), CircleShape)) },
+                                onClick = { listId = l.id; dialog = null },
+                            )
                         }
                     }
                 }
-                IconButton(onClick = { add(open = true) }, enabled = parsed.title.isNotBlank()) {
+                val ready = parsed.title.isNotBlank() && list != null
+                IconButton(onClick = { add(open = true) }, enabled = ready) {
                     Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.quick_add_more), tint = c.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = { add(open = false) },
-                    enabled = parsed.title.isNotBlank() && list != null,
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(if (parsed.title.isNotBlank()) c.primary else c.surfaceContainerHigh),
-                ) { Icon(painterResource(R.drawable.ic_arrow_up), stringResource(R.string.quick_add_add), tint = if (parsed.title.isNotBlank()) c.onPrimary else c.onSurfaceVariant) }
+                    enabled = ready,
+                    modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ready) c.primary else c.surfaceContainerHigh),
+                ) { Icon(painterResource(R.drawable.ic_arrow_up), stringResource(R.string.quick_add_add), tint = if (ready) c.onPrimary else c.onSurfaceVariant) }
             }
-            Text(stringResource(R.string.quick_add_help), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            // As high with suggestions as without, so that nothing jumps while typing.
+            Box(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                if (suggestions.isNotEmpty()) SuggestionRow(suggestions, ::choose)
+                else if (text.isEmpty()) Text(stringResource(R.string.quick_add_help), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                SuggestionsSpoken(suggestions.isNotEmpty())
+            }
         }
     }
     when (dialog) {
         "date" -> DateDialog(
-            start = pickedDate,
+            start = parsed.date?.toEpochDay(),
             onDismiss = { dialog = null },
-            onClear = { pickedDate = null; pickedMinute = null; dialog = null },
-            onPick = { d -> pickedDate = d; dialog = "time" },
+            onClear = { setLine(QuickAddParser.withoutDate(text, datePlace())); dialog = null },
+            onPick = { d -> pickedDay = d; dialog = "time" },
         )
         "time" -> TimeDialog(
-            start = pickedMinute,
+            start = parsed.time?.let { it.hour * 60 + it.minute },
             use24h = use24h,
-            onAllDay = { pickedMinute = null; dialog = null },
-            onPick = { m -> pickedMinute = m; dialog = null },
+            onAllDay = { picked(pickedDay ?: today.toEpochDay(), null) },
+            onPick = { m -> picked(pickedDay ?: today.toEpochDay(), m) },
         )
     }
 }
@@ -230,33 +271,50 @@ fun priorityName(p: Int): String = stringResource(
     },
 )
 
-/** The parts quick add recognised, marked in the text. */
-private class Marks(private val parsed: QuickAddParser.Result, private val style: SpanStyle) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val b = AnnotatedString.Builder(text)
-        for (p in parsed.parts) if (p.end <= text.length) b.addStyle(style, p.start, p.end)
-        return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
+/** The parts quick add recognised, marked in the text (read from the very text that is drawn). */
+private class Marks(private val tags: List<String>, private val style: SpanStyle) : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        for (p in QuickAddParser.parse(asCharSequence().toString(), LocalDateTime.now(), tags).parts) addStyle(style, p.start, p.end)
     }
+}
 
-    override fun equals(other: Any?) = other is Marks && other.parsed == parsed && other.style == style
-    override fun hashCode() = parsed.hashCode()
+/** A title is one line; it only wraps on the screen. */
+private val NoLineBreaks = InputTransformation {
+    for (i in length - 1 downTo 0) if (charAt(i) == '\n' || charAt(i) == '\r') replace(i, i + 1, " ")
 }
 
 @Composable
-private fun Chip(label: String, icon: Int? = null, on: Boolean = false, dot: Color? = null, onClick: () -> Unit) {
+private fun Chip(
+    label: String?, icon: Int? = null, on: Boolean = false, dot: Color? = null,
+    /** Dashed: proposed, not set. */
+    offered: Boolean = false,
+    description: String? = null,
+    onClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
+    val blue = on || offered
     Row(
-        Modifier.height(36.dp).clip(shape)
-            .then(if (on) Modifier.background(c.primaryContainer) else Modifier.border(1.dp, c.outlineVariant, shape))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).clip(shape)
+            .then(if (on) Modifier.background(c.primaryContainer) else if (offered) Modifier.dashedBorder(c.primary) else Modifier.border(1.dp, c.outlineVariant, shape))
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(18.dp), tint = if (on) c.primary else c.onSurface)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(18.dp), tint = if (blue) c.primary else c.onSurface)
         if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
-        Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) c.primary else c.onSurface, maxLines = 1)
+        if (label != null) Text(label, fontSize = 14.sp, fontWeight = if (blue) FontWeight.Bold else FontWeight.Medium, color = if (blue) c.primary else c.onSurface, maxLines = 1)
     }
+}
+
+private fun Modifier.dashedBorder(color: Color) = drawBehind {
+    val w = 1.5.dp.toPx()
+    drawRoundRect(
+        color, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(12.dp.toPx()),
+        Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+    )
 }
 
 /** Picks a day (all-day, or a time next). */

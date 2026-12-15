@@ -7,8 +7,11 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Reads the quick add line: a due day and time, #tags and ! priorities, in English words (choice 14).
+ * Reads the quick add line, in English words: a due day and time after an @ ("@sat 6pm"), #tags and ! priorities.
  * What is recognised is left out of the title and reported as [Part]s so the sheet can mark it.
+ *
+ * A date without an @ stays in the title; it is only reported as an [Offer]. Hours are 24-hour: 7 is 07:00, and
+ * only "pm" or "tonight" make it 19:00.
  */
 object QuickAddParser {
     enum class Kind { DATE, TAG, PRIORITY }
@@ -16,7 +19,11 @@ object QuickAddParser {
     /** A recognised piece of the typed text: [start] inclusive, [end] exclusive. */
     data class Part(val start: Int, val end: Int, val kind: Kind)
 
+    /** A date typed without an @: what it would set, and the [line] that sets it. */
+    data class Offer(val date: LocalDate, val time: LocalTime?, val line: String)
+
     data class Result(
+        /** Empty while the line has only dates, tags or a priority. */
         val title: String,
         val date: LocalDate?,
         val time: LocalTime?,
@@ -24,10 +31,16 @@ object QuickAddParser {
         /** 0 none, 1 high, 5 medium, 9 low (what the app writes, choice 13). */
         val priority: Int,
         val parts: List<Part>,
-    )
+        val offer: Offer? = null,
+    ) {
+        val datePart: Part? get() = parts.firstOrNull { it.kind == Kind.DATE }
+    }
 
-    private const val B = """(?<![\p{L}\p{N}#/:.!])"""
-    private const val E = """(?![\p{L}\p{N}]|[:/]\d)"""
+    /** An @ that can start a date: not one inside a word or an address. */
+    internal val sign = Regex("""(?<![\p{L}\p{N}_.@/-])@""")
+
+    private const val B = """(?<![\p{L}\p{N}#@/:.!])"""
+    private const val E = """(?![\p{L}\p{N}]|[:/]\d|[.'’]\p{L})"""
     private const val PRE = """(?:(?:on|by|due)\s+)?"""
     private const val MONTHS =
         "january|february|march|april|may|june|july|august|september|october|november|december|" +
@@ -37,101 +50,219 @@ object QuickAddParser {
 
     private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
 
-    private val relative = rx("""$B$PRE(today|tonight|tomorrow)$E""")
-    private val nextWeek = rx("""$B${PRE}next\s+week$E""")
-    private val inDays = rx("""${B}in\s+(\d{1,3}|an?)\s+(days?|weeks?)$E""")
-    private val weekday = rx("""$B(?:(?:on|by|due|next|this)\s+)?($WEEKDAYS)$E""")
-    // "sat" and "sun" are ordinary words too: only with a word before them ("on sat", "next sun").
-    private val weekendShort = rx("""$B(?:on|by|due|next|this)\s+(sat|sun)$E""")
-    private val dayMonth = rx("""$B$PRE(\d{1,2})(?:st|nd|rd|th)?\s+($MONTHS)(?:\s+(\d{4}))?$E""")
-    private val monthDay = rx("""$B$PRE($MONTHS)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$E""")
-    private val slashDate = rx("""$B$PRE(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?$E""")
+    /** One way to write a day or a time: found anywhere on its own ([free]), or read at a place after an @ ([here]). */
+    private class Form<T>(body: String, before: String = "", val read: (g: List<String>, today: LocalDate) -> T?) {
+        val free = rx(B + before + body + E)
+        val here = rx(body + E)
+    }
 
-    private val amPm = rx("""$B(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)$E""")
-    private val clock = rx("""$B(?:at\s+)?(\d{1,2}):(\d{2})$E""")
-    private val atHour = rx("""${B}at\s+(\d{1,2})$E""")
+    private val tonight = Form("$PRE(tonight)") { _, today -> today }
 
+    private val days: List<Form<LocalDate>> = listOf(
+        tonight,
+        Form("$PRE(today|tomorrow)") { g, today -> if (g[1].equals("tomorrow", true)) today.plusDays(1) else today },
+        Form("""${PRE}next\s+week""") { _, today -> today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)) },
+        Form("""in\s+(\d{1,3}|an?)\s+(days?|weeks?)""") { g, today -> later(today, g[1].toIntOrNull() ?: 1, g[2]) },
+        Form("""$PRE(\d{1,2})(?:st|nd|rd|th)?\s+($MONTHS)(?:\s+(\d{4}))?""") { g, today -> dateOf(today, g[1].toInt(), monthOf(g[2]), g[3]) },
+        Form("""$PRE($MONTHS)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?""") { g, today -> dateOf(today, g[2].toInt(), monthOf(g[1]), g[3]) },
+        Form("""$PRE(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?""") { g, today -> dateOf(today, g[1].toInt(), g[2].toInt(), g[3]) },
+        Form("""(?:(?:on|by|due|next|this)\s+)?($WEEKDAYS)""") { g, today -> next(today, g[1]) },
+        // Ordinary words too: "I sat", "the sun" are not offered as a date.
+        Form("""(?:(?:on|by|due|next|this)\s+)?(sat|sun)""", before = """(?<!\b(?:i|he|she|we|they|you|it|the|in)\s)""") { g, today -> next(today, g[1]) },
+    )
+
+    /** Only after an @: "@3 days". */
+    private val shortDays: List<Form<LocalDate>> = listOf(
+        Form("""(\d{1,3})\s+(days?|weeks?)""") { g, today -> later(today, g[1].toInt(), g[2]) },
+    )
+
+    private val amPm = Form("""(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)""") { g, _ ->
+        g[1].toInt().takeIf { it in 1..12 }?.let { h -> clockTime(h % 12 + if (g[3].equals("pm", true)) 12 else 0, g[2]) }
+    }
+    private val clock = Form("""(?:at\s+)?(\d{1,2}):(\d{2})""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
+    private val atHour = Form("""at\s+(\d{1,2})""") { g, _ -> clockTime(g[1].toInt(), "") }
+
+    /** Only after an @: "7h", "18h30"; "Drive 7h" is a duration. */
+    private val hours = Form("""(?:at\s+)?(\d{1,2})h(\d{2})?""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
+
+    // Only after an @, and not a price or a range: "@3€", "@2.50", "@10-12".
+    private const val NOT_AMOUNT = """(?![.,-]\d|\s?[%€$£°])"""
+    private val hour = Form("""(\d{1,2})$NOT_AMOUNT""") { g, _ -> clockTime(g[1].toInt(), "") }
+
+    /** After a day: "@sat 7", but "@sat 3 friends" is no time. */
+    private val hourLast = Form("""(\d{1,2})$NOT_AMOUNT(?!\s+\p{L})""") { g, _ -> clockTime(g[1].toInt(), "") }
+
+    private val gap = Regex("""\s*,?\s+""")
+    private val lead = rx("""^(?:on|by|due|at)\s+""")
     private val tag = Regex("""(?<!\S)#([\p{L}\p{N}_-]+)""")
+    private val tagSign = Regex("""(?<!\S)#""")
     private val bangs = Regex("""(?<!\S)(!{1,3})(?!\S)""")
 
-    /**
-     * [ignoreDate]: the person tapped the marked date to say "that's part of the title"; days and times
-     * are then not recognised at all.
-     */
-    fun parse(text: String, now: LocalDateTime, ignoreDate: Boolean = false): Result {
+    /** [knownTags]: the tags already in use. They can have spaces ("#waiting for"), and give the spelling. */
+    fun parse(text: String, now: LocalDateTime, knownTags: List<String> = emptyList()): Result {
         val parts = mutableListOf<Part>()
         fun free(r: IntRange) = parts.none { r.first < it.end && it.start <= r.last }
-        fun firstFree(re: Regex) = re.findAll(text).firstOrNull { free(it.range) }
-        fun take(m: MatchResult, kind: Kind) { parts += Part(m.range.first, m.range.last + 1, kind) }
 
-        val today = now.toLocalDate()
-        var date: LocalDate? = null
-        var time: LocalTime? = null
-        var tonight = false
-
-        if (!ignoreDate) {
-            for (re in listOf(relative, nextWeek, inDays, dayMonth, monthDay, slashDate, weekday, weekendShort)) {
-                val m = firstFree(re) ?: continue
-                val d = dayOf(re, m, today) ?: continue
-                date = d
-                tonight = re === relative && m.groupValues[1].equals("tonight", ignoreCase = true)
-                take(m, Kind.DATE)
-                break
-            }
-            for (re in listOf(amPm, clock, atHour)) {
-                val m = firstFree(re) ?: continue
-                var t = timeOf(re, m) ?: continue
-                if (tonight && re === atHour && t.hour in 1..11) t = t.plusHours(12)
-                time = t
-                take(m, Kind.DATE)
-                break
-            }
-            if (tonight && time == null) time = LocalTime.of(18, 0)
-            // A time alone: today, or tomorrow if that time has passed.
-            if (date == null && time != null) date = if (time.isAfter(now.toLocalTime())) today else today.plusDays(1)
-        }
+        val due = sign.findAll(text).firstNotNullOfOrNull { readAfterSign(text, it.range.first, now) }
+        if (due != null) parts += Part(due.start, due.end, Kind.DATE)
 
         val tags = mutableListOf<String>()
-        for (m in tag.findAll(text)) {
-            if (!free(m.range)) continue
-            val t = m.groupValues[1]
-            if (tags.none { it.equals(t, ignoreCase = true) }) tags += t
-            take(m, Kind.TAG)
+        for (m in tagSign.findAll(text)) {
+            val (name, end) = tagAt(text, m.range.first, knownTags) ?: continue
+            if (!free(m.range.first until end)) continue
+            if (tags.none { it.equals(name, ignoreCase = true) }) tags += name
+            parts += Part(m.range.first, end, Kind.TAG)
         }
         var priority = 0
         bangs.findAll(text).firstOrNull { free(it.range) }?.let {
             priority = when (it.value.length) { 1 -> 9; 2 -> 5; else -> 1 }
-            take(it, Kind.PRIORITY)
+            parts += Part(it.range.first, it.range.last + 1, Kind.PRIORITY)
         }
-
         parts.sortBy { it.start }
-        val title = buildString {
-            var at = 0
-            for (p in parts) { append(text, at, p.start); append(' '); at = p.end }
-            append(text, at, text.length)
-        }.replace(Regex("""\s+"""), " ").trim()
 
-        // Nothing but a date or a tag: it was meant as the title.
-        if (title.isEmpty()) return Result(text.trim(), null, null, emptyList(), 0, emptyList())
-        return Result(title, date, time, tags, priority, parts)
+        return Result(
+            titleOf(text, parts), due?.date, due?.time, tags, priority, parts,
+            offer = if (due == null) offer(text, now, knownTags, ::free) else null,
+        )
     }
 
-    private fun dayOf(re: Regex, m: MatchResult, today: LocalDate): LocalDate? {
-        val g = m.groupValues
-        return when (re) {
-            relative -> if (g[1].equals("tomorrow", true)) today.plusDays(1) else today
-            nextWeek -> today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-            inDays -> {
-                val n = g[1].toIntOrNull() ?: 1
-                if (g[2].startsWith("w", true)) today.plusWeeks(n.toLong()) else today.plusDays(n.toLong())
+    /** The text without the [parts]. */
+    private fun titleOf(text: String, parts: List<Part>): String {
+        val out = StringBuilder()
+        var at = 0
+        for (p in parts) {
+            out.append(text, at, p.start)
+            at = p.end
+            // "Dinner @sat, then home" → "Dinner, then home"
+            if (at < text.length && text[at] in ",.;:?!)") while (out.lastOrNull()?.isWhitespace() == true) out.setLength(out.length - 1)
+            else out.append(' ')
+        }
+        return out.append(text, at, text.length).replace(Regex("""\s+"""), " ").trim()
+    }
+
+    private class Due(val date: LocalDate, val time: LocalTime?, val start: Int, val end: Int)
+
+    /** The day, the time or both (in any order) right after the @ at [at]; null if it isn't a date. */
+    private fun readAfterSign(text: String, at: Int, now: LocalDateTime): Due? {
+        val today = now.toLocalDate()
+        var date: LocalDate? = null
+        var time: LocalTime? = null
+        var evening = false
+        var plainHour = false
+        var end = -1
+        while (true) {
+            val from = when {
+                end >= 0 -> gap.matchAt(text, end)?.let { it.range.last + 1 } ?: break
+                text.getOrNull(at + 1) == ' ' -> at + 2
+                else -> at + 1
             }
-            weekday, weekendShort -> today.with(TemporalAdjusters.next(weekdayOf(g[1]) ?: return null))
-            dayMonth -> dateOf(today, g[1].toInt(), monthOf(g[2]), g[3])
-            monthDay -> dateOf(today, g[2].toInt(), monthOf(g[1]), g[3])
-            slashDate -> dateOf(today, g[1].toInt(), g[2].toInt(), g[3])
+            fun <T> first(forms: List<Form<T>>): Triple<Form<T>, T, Int>? = forms.firstNotNullOfOrNull { f ->
+                f.here.matchAt(text, from)?.let { m -> f.read(m.groupValues, today)?.let { Triple(f, it, m.range.last + 1) } }
+            }
+            val d = if (date == null) first(days + shortDays) else null
+            val t = if (time == null && d == null) first(listOf(amPm, clock, hours, atHour, if (date == null) hour else hourLast)) else null
+            when {
+                d != null -> { date = d.second; evening = d.first === tonight; end = d.third }
+                t != null -> { time = t.second; plainHour = t.first !== amPm && t.first !== clock; end = t.third }
+                else -> break
+            }
+        }
+        if (end < 0) return null
+        if (evening) time = evening(time, plainHour)
+        return Due(date ?: dayFor(time!!, now), time, at, end)
+    }
+
+    /** "tonight" is 18:00, and "tonight at 7" 19:00. */
+    private fun evening(time: LocalTime?, plainHour: Boolean): LocalTime = when {
+        time == null -> LocalTime.of(18, 0)
+        plainHour && time.hour in 1..11 -> time.plusHours(12)
+        else -> time
+    }
+
+    /** A time alone: today, or tomorrow if it has passed. */
+    private fun dayFor(time: LocalTime, now: LocalDateTime): LocalDate =
+        if (time.isAfter(now.toLocalTime())) now.toLocalDate() else now.toLocalDate().plusDays(1)
+
+    /** What looks like a date without an @. Accepting it writes the @ in front; a day and a time standing apart are joined. */
+    private fun offer(text: String, now: LocalDateTime, knownTags: List<String>, free: (IntRange) -> Boolean): Offer? {
+        val today = now.toLocalDate()
+        fun <T> find(forms: List<Form<T>>, ok: (IntRange) -> Boolean): Pair<Form<T>, IntRange>? = forms.firstNotNullOfOrNull { f ->
+            f.free.findAll(text).firstOrNull { ok(it.range) && f.read(it.groupValues, today) != null }?.let { f to it.range }
+        }
+        val day = find(days) { free(it) && !repeated(text, it.first) }?.second
+        val found = find(listOf(amPm, clock, atHour)) { r -> free(r) && (day == null || r.last < day.first || r.first > day.last) }
+        val time = found?.second
+        val first = listOfNotNull(day, time).minByOrNull { it.first } ?: return null
+        val last = listOfNotNull(day, time).maxBy { it.first }
+        fun words(r: IntRange) = text.substring(r).replace(lead, "")
+
+        val line = if (first == last || gap.matches(text.substring(first.last + 1, last.first))) {
+            text.replaceRange(first.first..last.last, "@" + words(first.first..last.last))
+        } else {
+            // "at 7" keeps its "at" behind a day, so that it stays a time whatever follows.
+            val t = if (found!!.first === atHour) text.substring(time!!) else words(time!!)
+            val without = cut(text, last.first, last.last + 1)
+            without.replaceRange(first, "@" + words(day!!) + " " + t)
+        }
+        // What the accepted line says is what is offered.
+        val r = parse(line, now, knownTags)
+        if (r.date == null || r.title.isBlank()) return null
+        return Offer(r.date, r.time, line)
+    }
+
+    /** "every monday" is not one Monday. */
+    private fun repeated(text: String, at: Int) = Regex("""\bevery\s+$""", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(0, at))
+
+    /** The tag behind the # at [at], and where it ends: the longest known one that fits, or one word. */
+    private fun tagAt(text: String, at: Int, known: List<String>): Pair<String, Int>? {
+        val word = tag.matchAt(text, at)?.groupValues?.get(1)
+        val fits = known.filter { t ->
+            t.isNotBlank() && text.startsWith(t, at + 1, ignoreCase = true) &&
+                text.getOrNull(at + 1 + t.length).let { it == null || !(it.isLetterOrDigit() || it == '_' || it == '-') }
+        }.maxByOrNull { it.length }
+        return when {
+            fits != null && fits.length >= (word?.length ?: 0) -> fits to at + 1 + fits.length
+            word != null -> word to at + 1 + word.length
             else -> null
         }
     }
+
+    // Changing the line from the buttons: the line always says what the buttons show.
+
+    /** The line with its date set to [date] and [time]: instead of [part], or at the end. */
+    fun withDate(text: String, part: Part?, date: LocalDate, time: LocalTime?, today: LocalDate, use24h: Boolean): String {
+        val words = "@" + dateWords(date, time, today, use24h)
+        if (part != null) return text.replaceRange(part.start, part.end, if (part.end == text.length) "$words " else words)
+        return text.trimEnd().let { if (it.isEmpty()) words else "$it $words" } + " "
+    }
+
+    /** The line without its date. */
+    fun withoutDate(text: String, part: Part?): String = if (part == null) text else cut(text, part.start, part.end)
+
+    /** Without [start] to [end] and one of the spaces around it. */
+    private fun cut(text: String, start: Int, end: Int): String = when {
+        end < text.length && text[end].isWhitespace() -> text.removeRange(start, end + 1)
+        start > 0 && text[start - 1].isWhitespace() -> text.removeRange(start - 1, end)
+        else -> text.removeRange(start, end)
+    }
+
+    /** "24 dec 18:00", with the year only when needed. */
+    internal fun dateWords(date: LocalDate, time: LocalTime?, today: LocalDate, use24h: Boolean): String = buildString {
+        append(date.dayOfMonth).append(' ').append(SHORT_MONTHS[date.monthValue - 1])
+        if (dateOf(today, date.dayOfMonth, date.monthValue, "") != date) append(' ').append(date.year)
+        if (time != null) {
+            val minutes = ":%02d".format(java.util.Locale.ROOT, time.minute)
+            append(' ')
+            if (use24h) append(time.hour).append(minutes)
+            else append((time.hour + 11) % 12 + 1).append(if (time.minute == 0) "" else minutes).append(if (time.hour < 12) "am" else "pm")
+        }
+    }
+
+    private fun later(today: LocalDate, n: Int, unit: String): LocalDate =
+        if (unit.startsWith("w", true)) today.plusWeeks(n.toLong()) else today.plusDays(n.toLong())
+
+    private fun next(today: LocalDate, weekday: String): LocalDate? =
+        weekdayOf(weekday)?.let { today.with(TemporalAdjusters.next(it)) }
 
     /** Day and month, and a year if typed; without a year, the next time that day comes (today included). */
     private fun dateOf(today: LocalDate, day: Int, month: Int, year: String): LocalDate? {
@@ -146,19 +277,9 @@ object QuickAddParser {
         return if (d.isBefore(today)) at(today.year + 1) ?: at(today.year + 4) else d
     }
 
-    private fun timeOf(re: Regex, m: MatchResult): LocalTime? {
-        val g = m.groupValues
-        val h = g[1].toInt()
-        val min = g.getOrNull(2)?.takeIf { it.isNotEmpty() }?.toInt() ?: 0
-        if (min > 59) return null
-        return when (re) {
-            amPm -> {
-                if (h !in 1..12) return null
-                val pm = g[3].equals("pm", true)
-                LocalTime.of(h % 12 + if (pm) 12 else 0, min)
-            }
-            else -> if (h in 0..23) LocalTime.of(h, min) else null
-        }
+    private fun clockTime(h: Int, minutes: String): LocalTime? {
+        val min = minutes.ifEmpty { "0" }.toInt()
+        return if (h in 0..23 && min in 0..59) LocalTime.of(h, min) else null
     }
 
     private fun weekdayOf(s: String): DayOfWeek? = when (s.lowercase().take(3)) {
@@ -172,7 +293,7 @@ object QuickAddParser {
         else -> null
     }
 
-    private fun monthOf(s: String): Int =
-        listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-            .indexOf(s.lowercase().take(3)) + 1
+    private val SHORT_MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    private fun monthOf(s: String): Int = SHORT_MONTHS.indexOf(s.lowercase().take(3)) + 1
 }

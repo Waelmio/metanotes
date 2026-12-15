@@ -1,0 +1,93 @@
+package app.metanotes.ui.tasks
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.metanotes.R
+import app.metanotes.tasks.QuickAddSuggest.Kind
+import app.metanotes.tasks.QuickAddSuggest.Suggestion
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** A suggestion's words: "Saturday" and, in grey, "19 December". */
+@Composable
+private fun wordsOf(s: Suggestion): Pair<String, String?> = when (s.kind) {
+    Kind.PICK_DATE -> stringResource(R.string.quick_add_pick_date) to null
+    Kind.DATE -> s.insert.drop(1).replaceFirstChar { it.uppercase() } to
+        s.date?.takeIf { s.insert != "@today" && s.insert != "@tonight" }?.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
+    Kind.TAG -> s.insert to null
+    Kind.PRIORITY -> s.insert to priorityName(s.priority)
+}
+
+/** The suggestions side by side, above the keyboard. */
+@Composable
+fun SuggestionRow(suggestions: List<Suggestion>, onChoose: (Suggestion) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(suggestions) { state.scrollToItem(0) }
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        items(suggestions) { s ->
+            val shape = RoundedCornerShape(12.dp)
+            SuggestionWords(
+                s,
+                Modifier.minimumInteractiveComponentSize().heightIn(min = 38.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            ) { onChoose(s) }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionWords(s: Suggestion, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val (word, more) = wordsOf(s)
+    val spoken = stringResource(R.string.quick_add_suggestion, listOfNotNull(word, more).joinToString(" "))
+    Row(
+        modifier.clickable(onClick = onClick)
+            .clearAndSetSemantics { contentDescription = spoken; role = Role.Button; onClick { onClick(); true } }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (s.kind == Kind.PICK_DATE) Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(18.dp), tint = c.primary)
+        Text(word, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.primary, maxLines = 1)
+        if (more != null) Text(more, fontSize = 13.sp, color = c.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Tells TalkBack once that there are suggestions, not at every letter. */
+@Composable
+fun SuggestionsSpoken(there: Boolean) {
+    val text = stringResource(R.string.quick_add_suggestions)
+    if (there) Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
+}

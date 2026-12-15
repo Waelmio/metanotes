@@ -150,6 +150,13 @@ object TaskViews {
             .sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
             .take(n).map { it.value.first() }
 
+    /** Every tag in use: the ones on open tasks first, most used first. */
+    fun allTags(rows: List<TaskRow>): List<String> {
+        val open = topTags(rows, Int.MAX_VALUE)
+        val known = open.map { it.lowercase() }.toSet()
+        return open + topTags(rows.filter { it.done }.map { it.copy(done = false) }, Int.MAX_VALUE).filter { it.lowercase() !in known }
+    }
+
     /** The default list: the one chosen, else the first that can take tasks (lists kept from the server last); never a hidden one. [lists] sorted. */
     fun defaultList(lists: List<TaskListEntity>, chosen: Long?): TaskListEntity? = defaultOf(lists.filter { !it.hidden }, chosen)
 
@@ -164,18 +171,22 @@ object TaskViews {
 /** Words for due dates, from the app's strings. */
 data class DueWords(val today: String = "Today", val tomorrow: String = "Tomorrow", val yesterday: String = "Yesterday")
 
-/** Due dates as the rows show them: "Today 18:00", "Tomorrow", "Fri", "12 Dec", "3 Jan 2027". */
+/** Due dates as the rows show them: "Today 18:00", "Tomorrow", "Fri", "12 Dec", "3 Jan 2027"; [label]'s full: "Friday", "12 December". */
 object DueText {
-    fun label(dueDay: Long, dueMinute: Int?, today: LocalDate, use24h: Boolean, words: DueWords = DueWords(), locale: Locale = Locale.getDefault()): String {
+    fun label(
+        dueDay: Long, dueMinute: Int?, today: LocalDate, use24h: Boolean, words: DueWords = DueWords(), locale: Locale = Locale.getDefault(),
+        full: Boolean = false,
+    ): String {
+        val month = if (full) "MMMM" else "MMM"
         val d = LocalDate.ofEpochDay(dueDay)
         val diff = dueDay - today.toEpochDay()
         val day = when {
             diff == 0L -> words.today
             diff == 1L -> words.tomorrow
             diff == -1L -> words.yesterday
-            diff in 2..6 -> d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-            d.year == today.year -> d.format(DateTimeFormatter.ofPattern("d MMM", locale))
-            else -> d.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+            diff in 2..6 -> d.dayOfWeek.getDisplayName(if (full) TextStyle.FULL else TextStyle.SHORT, locale)
+            d.year == today.year -> d.format(DateTimeFormatter.ofPattern("d $month", locale))
+            else -> d.format(DateTimeFormatter.ofPattern("d $month yyyy", locale))
         }
         return if (dueMinute == null) day else "$day ${time(dueMinute, use24h, locale)}"
     }

@@ -218,6 +218,7 @@ private fun suggestionsName(s: QuickAddSuggestions) = stringResource(
     when (s) {
         QuickAddSuggestions.ROW -> R.string.setting_suggestions_row
         QuickAddSuggestions.LIST -> R.string.setting_suggestions_list
+        QuickAddSuggestions.GREY -> R.string.setting_suggestions_grey
         QuickAddSuggestions.OFF -> R.string.setting_suggestions_off
     },
 )

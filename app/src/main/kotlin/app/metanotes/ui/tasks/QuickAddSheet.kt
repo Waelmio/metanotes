@@ -1,6 +1,7 @@
 package app.metanotes.ui.tasks
 
 import android.text.format.DateFormat
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +77,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -119,12 +121,16 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     val today = now.toLocalDate()
     val parsed = remember(text, tags) { QuickAddParser.parse(text, now, tags) }
     val cursor = if (field.selection.collapsed) field.selection.start else -1
-    val style by vm.quickAddSuggestions.collectAsStateWithLifecycle()
+    val chosenStyle by vm.quickAddSuggestions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Grey text can't be found by touch: with TalkBack, the row instead.
+    val talkBack = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+    val style = if (chosenStyle == QuickAddSuggestions.GREY && talkBack) QuickAddSuggestions.ROW else chosenStyle
     val suggestions = remember(text, cursor, tags) { QuickAddSuggest.suggest(text, cursor, parsed, tags, now) }
     val shown = if (style == QuickAddSuggestions.OFF) emptyList() else suggestions
     val lists = ui.lists.filter { it.writable }
     val list = lists.firstOrNull { it.id == listId } ?: lists.firstOrNull()
-    val use24h = DateFormat.is24HourFormat(LocalContext.current)
+    val use24h = DateFormat.is24HourFormat(context)
     val words = dueWords()
     val prio = priority ?: parsed.priority
 
@@ -175,6 +181,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
                 Box(Modifier.padding(top = 3.dp).size(22.dp).border(2.dp, c.onSurfaceVariant, CircleShape))
                 val lineStyle = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, color = c.onSurface)
+                var layout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
                 val mark = SpanStyle(color = c.primary, background = c.primaryContainer)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
                     if (text.isEmpty()) Text(stringResource(R.string.quick_add_hint), style = lineStyle, color = c.onSurfaceVariant)
@@ -186,12 +193,16 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
                         cursorBrush = SolidColor(c.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                         onKeyboardAction = { add(open = false) },
+                        onTextLayout = { layout = it },
                         lineLimits = TextFieldLineLimits.MultiLine(1, 3),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
                             // A real keyboard's Enter would start a new line.
                             (it.key == Key.Enter || it.key == Key.NumPadEnter).also { enter -> if (enter && it.type == KeyEventType.KeyDown) add(open = false) }
                         },
                     )
+                    if (style == QuickAddSuggestions.GREY && cursor == text.length) shown.firstOrNull { it.rest.isNotEmpty() }?.let { s ->
+                        GreyRest(s, lineStyle, Modifier.matchParentSize(), { layout?.invoke()?.takeIf { it.layoutInput.text.text == text } }) { choose(s) }
+                    }
                 }
             }
             // The list lies over the buttons, and its room is always there, so that nothing jumps while typing.
@@ -250,7 +261,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
             Box(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = if (style == QuickAddSuggestions.ROW) 48.dp else 24.dp), contentAlignment = Alignment.CenterStart) {
                 if (style == QuickAddSuggestions.ROW && shown.isNotEmpty()) SuggestionRow(shown, ::choose)
                 else if (text.isEmpty()) Text(stringResource(R.string.quick_add_help), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                SuggestionsSpoken(shown.isNotEmpty())
+                if (style != QuickAddSuggestions.GREY) SuggestionsSpoken(shown.isNotEmpty())
             }
         }
     }

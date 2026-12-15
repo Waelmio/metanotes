@@ -30,8 +30,8 @@ enum class TaskView { LISTS, BY_DATE }
 /** The order of tasks inside a list: by due date, or the one set by dragging. */
 enum class TaskOrder { DUE, MINE }
 
-/** How quick add shows what it can finish: a row above the keyboard, a list under the line, or not at all. */
-enum class QuickAddSuggestions { ROW, LIST, OFF }
+/** How quick add shows what it can finish: a row above the keyboard, a list under the line, the rest of the word in grey, or not at all. */
+enum class QuickAddSuggestions { ROW, LIST, GREY, OFF }
 
 /** Small app settings kept in DataStore. */
 @Singleton

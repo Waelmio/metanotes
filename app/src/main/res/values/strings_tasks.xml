@@ -89,6 +89,7 @@
     <string name="setting_suggestions">Quick add suggestions</string>
     <string name="setting_suggestions_row">Above the keyboard</string>
     <string name="setting_suggestions_list">List under the line</string>
+    <string name="setting_suggestions_grey">Grey text in the line</string>
     <string name="setting_suggestions_off">Off</string>
     <string name="setting_suggestions_help">What shows after @ (dates), # (tags) and ! (priority) while you type a new task.</string>
     <string name="settings_tasks_off_title">Turn off tasks?</string>

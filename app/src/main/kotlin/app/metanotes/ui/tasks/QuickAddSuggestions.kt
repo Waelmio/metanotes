@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -36,7 +37,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.metanotes.R
@@ -44,6 +49,7 @@ import app.metanotes.tasks.QuickAddSuggest.Kind
 import app.metanotes.tasks.QuickAddSuggest.Suggestion
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** A suggestion's words: "Saturday" and, in grey, "19 December". */
 @Composable
@@ -82,6 +88,35 @@ fun SuggestionList(suggestions: List<Suggestion>, modifier: Modifier, onChoose: 
     Surface(modifier, RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         LazyColumn(Modifier.heightIn(max = SuggestionListHeight - 4.dp), state) {
             items(suggestions) { s -> SuggestionWords(s, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { onChoose(s) } }
+        }
+    }
+}
+
+/**
+ * The rest of the word in grey behind the cursor; tapping it finishes the word. It lies over the line and is never
+ * in its text. [layout]: where the line's text is drawn now (null while that isn't known: then nothing shows).
+ */
+@Composable
+fun GreyRest(s: Suggestion, style: TextStyle, modifier: Modifier, layout: () -> TextLayoutResult?, onClick: () -> Unit) {
+    val spoken = stringResource(R.string.quick_add_suggestion, s.insert)
+    Layout(
+        content = {
+            Box(
+                Modifier.clickable(interactionSource = null, indication = null, onClick = onClick)
+                    .clearAndSetSemantics { contentDescription = spoken; role = Role.Button; onClick { onClick(); true } },
+                contentAlignment = Alignment.CenterStart,
+            ) { Text(s.rest, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val at = layout()?.let { it.getCursorRect(it.layoutInput.text.length) }
+        val room = if (at == null) 0 else constraints.maxWidth - at.right.roundToInt()
+        // As high as a finger needs; only as wide as the line has room.
+        val height = 48.dp.roundToPx()
+        val word = if (room < 24.dp.roundToPx()) null
+            else measurables.first().measure(Constraints(minWidth = minOf(48.dp.roundToPx(), room), maxWidth = room, minHeight = height, maxHeight = height))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (at != null) word?.place(at.right.roundToInt(), (at.center.y - height / 2).roundToInt())
         }
     }
 }

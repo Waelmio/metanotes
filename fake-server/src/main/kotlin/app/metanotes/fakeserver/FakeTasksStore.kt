@@ -74,7 +74,7 @@ class FakeTasksStore(private val zone: ZoneId = ZoneId.systemDefault(), private 
         lists.remove(id)
     }
 
-    /** Lists deleted through CalDAV, kept like Nextcloud's trash bin (shown on the control page). */
+    /** Lists deleted through CalDAV, kept like Nextcloud's trash bin (the tests look in it). */
     val trash = ArrayList<FakeTaskList>()
 
     sealed interface ListOutcome {

@@ -41,4 +41,5 @@
     <string name="licences_libraries">Open-source libraries in this app</string>
     <string name="licences_apache">Apache License 2.0</string>
     <string name="licences_bsd2">BSD 2-Clause License</string>
+    <string name="licences_mpl2">Mozilla Public License 2.0</string>
 </resources>

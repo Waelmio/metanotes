@@ -208,6 +208,8 @@ data class TaskListEntity(
     val syncToken: String? = null,
     /** For a list removed on the server whose unsent tasks were kept here: the list's name then. */
     val keptFrom: String? = null,
+    /** A calendar someone shared with the user: their name ("Shared by Sam"); null for the user's own lists. */
+    val sharedBy: String? = null,
 )
 
 /**
@@ -269,6 +271,13 @@ data class TaskEntity(
     val alarmsHandledUntil: Long = 0,
     /** "Snooze" / "Later…": ring again at this moment. */
     val snoozedUntil: Long? = null,
+    /**
+     * For the hidden record of a task moved to another list (state DELETED, the old list and address): the moved
+     * task's id. Its deletion is sent only once the moved copy is on the server (Phase 4, choice 7).
+     */
+    val movedToId: Long? = null,
+    /** CREATED, for "My order" when the task has no X-APPLE-SORT-ORDER (milliseconds). */
+    val createdAt: Long? = null,
 )
 
 /** Search index over tasks' titles, notes and tags. */

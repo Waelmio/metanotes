@@ -28,8 +28,11 @@ browser = "1.10.0"
 # our own OkHttp client. Checked 2026-12-14: dav4jvm 5.0.0 (2026-10-22) and Ktor 3.6.2 (2026-11-26) are the latest.
 dav4jvm = "5.0.0"
 ktor = "3.6.2"
+# Drag to reorder (Phase 4): Reorderable by Calvin-LL, Apache-2.0, checked 2026-12-15 (3.1.0 of 2026-04-20 is the latest).
+reorderable = "3.1.0"
 
 [libraries]
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }

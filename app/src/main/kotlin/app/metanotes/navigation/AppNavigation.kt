@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import app.metanotes.ui.home.MainTab
 import app.metanotes.ui.home.MainTabs
+import app.metanotes.ui.tasks.ManageListsScreen
 import app.metanotes.ui.tasks.TaskDetailScreen
 import app.metanotes.ui.tasks.TasksHomeScreen
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -53,6 +54,10 @@ data class OpenTask(val taskId: Long, val later: Boolean)
 /** Search across the notes (opened from the home's search bar). */
 @Serializable
 data object SearchPage : NavKey
+
+/** Manage lists (from the Tasks ⋮ menu and the "Manage" chip). */
+@Serializable
+data object ManageListsPage : NavKey
 
 /** The licence and the open-source libraries (from Settings, About). */
 @Serializable
@@ -163,6 +168,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit) {
                             onOpenTask = { backStack.open(TaskDetail(it)) },
                             onOpenSearch = { backStack.open(SearchPage) },
                             onOpenSettings = { backStack.open(Settings) },
+                            onManageLists = { backStack.open(ManageListsPage) },
                         )
                     }
                 })
@@ -171,6 +177,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit) {
                 SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) }, onOpenTask = { backStack.open(TaskDetail(it)) })
             }
             entry<Licences> { key -> LicencesScreen(onBack = { backStack.close(key) }) }
+            entry<ManageListsPage> { key -> ManageListsScreen(onBack = { backStack.close(key) }) }
             entry<TaskDetail> { key ->
                 TaskDetailScreen(key.taskId, later = key.later, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
             }

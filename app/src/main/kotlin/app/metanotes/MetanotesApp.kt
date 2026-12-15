@@ -5,12 +5,21 @@ import app.metanotes.sync.SyncScheduler
 import app.metanotes.tasks.ReminderScheduler
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The app itself. Hilt starts here and hands each part (database, backends, screens' models) what it needs. */
 @HiltAndroidApp
 class MetanotesApp : Application() {
+    private companion object {
+        const val TASK_FIELDS_VERSION = 5
+    }
+
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var reminders: ReminderScheduler
+    @Inject lateinit var tasks: app.metanotes.data.TasksRepository
+    @Inject lateinit var settings: app.metanotes.data.AppSettings
+    @Inject @app.metanotes.di.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
@@ -18,5 +27,12 @@ class MetanotesApp : Application() {
         syncScheduler.start()
         // Task reminders follow the tasks while the app runs; Android's alarm rings them when it doesn't.
         reminders.start()
+        // Database 5 copies CREATED into the rows ("My order"): made once from the tasks' texts.
+        appScope.launch {
+            if (settings.taskFieldsVersion.first() < TASK_FIELDS_VERSION) {
+                tasks.zoneChanged()
+                settings.setTaskFieldsVersion(TASK_FIELDS_VERSION)
+            }
+        }
     }
 }

@@ -200,4 +200,48 @@
     <string name="setting_off">Off</string>
     <string name="setting_allowed">Allowed</string>
     <string name="setting_not_allowed">Off: may ring up to 10 minutes late</string>
+
+    <!-- Manage lists (Phase 4) -->
+    <string name="manage_lists">Manage lists</string>
+    <string name="manage_chip">Manage</string>
+    <string name="lists_intro_server">Lists are task calendars on %1$s. Drag to reorder.</string>
+    <string name="lists_intro_phone">Lists on this phone. Drag to reorder.</string>
+    <string name="new_list">New list</string>
+    <string name="create">Create</string>
+    <string name="rename_list">Rename list</string>
+    <string name="list_name">Name</string>
+    <string name="change_colour">Change colour</string>
+    <string name="make_default_list">Make default list</string>
+    <string name="delete_list">Delete list…</string>
+    <string name="delete_list_title">Delete “%1$s”?</string>
+    <string name="list_options">Options for %1$s</string>
+    <string name="drag_to_reorder">Drag to reorder</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="default_list">Default list</string>
+    <string name="shared_by">Shared by %1$s</string>
+    <string name="read_only_lower">read only</string>
+    <string name="list_open">%1$d open</string>
+    <string name="list_done">%1$d done</string>
+    <string name="colour_n">Colour %1$d</string>
+    <string name="shared_list_note">%1$s shared this list with you: only they can rename, recolour or delete it.</string>
+    <string name="lists_offline">No connection. Lists on the server change only when the phone is online.</string>
+    <string name="lists_refused">The server refused: this list isn’t yours to change.</string>
+    <string name="lists_failed">The list couldn’t be changed: %1$s</string>
+    <plurals name="lists_event_only">
+        <item quantity="one">%1$d calendar on your server holds only events and is not shown.</item>
+        <item quantity="other">%1$d calendars on your server hold only events and are not shown.</item>
+    </plurals>
+    <plurals name="delete_list_server">
+        <item quantity="one">Deletes the calendar and its %1$d task on the server. Nextcloud keeps deleted calendars in its trash bin for a while.</item>
+        <item quantity="other">Deletes the calendar and its %1$d tasks on the server. Nextcloud keeps deleted calendars in its trash bin for a while.</item>
+    </plurals>
+    <plurals name="delete_list_phone">
+        <item quantity="one">Deletes the list and its %1$d task from this phone. This can’t be undone.</item>
+        <item quantity="other">Deletes the list and its %1$d tasks from this phone. This can’t be undone.</item>
+    </plurals>
+    <plurals name="delete_list_unsent">
+        <item quantity="one">%1$d change in it was not sent to the server yet and will be lost.</item>
+        <item quantity="other">%1$d changes in it were not sent to the server yet and will be lost.</item>
+    </plurals>
 </resources>

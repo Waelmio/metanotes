@@ -128,6 +128,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[defaultListKey] = id }
     }
 
+    private val taskFieldsKey = androidx.datastore.preferences.core.intPreferencesKey("task_fields_version")
+
+    /** The database version whose task field copies were last made again from the texts (Phase 4 added CREATED). */
+    val taskFieldsVersion: Flow<Int> = store.data.map { it[taskFieldsKey] ?: 0 }
+
+    suspend fun setTaskFieldsVersion(v: Int) {
+        store.edit { it[taskFieldsKey] = v }
+    }
+
     private val allDayReminderKey = androidx.datastore.preferences.core.intPreferencesKey("all_day_reminder_minute")
 
     /** Settings → All-day reminder time (choice 17), minutes after midnight; 9:00 until changed. */

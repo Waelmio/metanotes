@@ -25,6 +25,7 @@ data class TaskFields(
     val hideSubtasks: Boolean,
     val repeats: Boolean,
     val hasAlarms: Boolean,
+    val createdAt: Long? = null,
 ) {
     companion object {
         /** Null for text that holds no task. */
@@ -48,6 +49,7 @@ data class TaskFields(
                 hideSubtasks = v.hideSubtasks,
                 repeats = v.rrule != null,
                 hasAlarms = v.alarms.any { ringable(it, v) },
+                createdAt = v.created?.toEpochMilli(),
             )
         }
 
@@ -80,4 +82,5 @@ fun TaskEntity.with(f: TaskFields): TaskEntity = copy(
     hideSubtasks = f.hideSubtasks,
     repeats = f.repeats,
     hasAlarms = f.hasAlarms,
+    createdAt = f.createdAt,
 )

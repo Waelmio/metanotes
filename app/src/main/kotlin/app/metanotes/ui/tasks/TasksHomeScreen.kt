@@ -86,6 +86,7 @@ fun TasksHomeScreen(
     onOpenTask: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onManageLists: () -> Unit = {},
     vm: TasksViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -139,11 +140,12 @@ fun TasksHomeScreen(
                 onToggleCompleted = { vm.showCompleted.value = !showCompleted },
                 onSyncNow = if (ui.server) ({ vm.syncNow() }) else null,
                 onSettings = onOpenSettings,
+                onManageLists = onManageLists,
             )
             when {
                 ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
                 byDate -> ByDateView(ui, filter, vm, onOpenTask)
-                else -> ListsView(ui, showCompleted, vm, onOpenTask, onAdd = { quickAdd = it })
+                else -> ListsView(ui, showCompleted, vm, onOpenTask, onAdd = { quickAdd = it }, onManageLists = onManageLists)
             }
         }
     }
@@ -168,6 +170,7 @@ private fun Header(
     onToggleCompleted: () -> Unit,
     onSyncNow: (() -> Unit)?,
     onSettings: () -> Unit,
+    onManageLists: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -201,6 +204,7 @@ private fun Header(
                         onClick = { menu = false; onToggleCompleted() },
                     )
                 }
+                DropdownMenuItem(text = { Text(stringResource(R.string.manage_lists)) }, onClick = { menu = false; onManageLists() })
                 if (onSyncNow != null) DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, onClick = { menu = false; onSyncNow() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = { menu = false; onSettings() })
             }
@@ -211,7 +215,14 @@ private fun Header(
 // ---- Lists view ----
 
 @Composable
-private fun ListsView(ui: TasksUi, showCompleted: Boolean, vm: TasksViewModel, onOpenTask: (Long) -> Unit, onAdd: (Long) -> Unit) {
+private fun ListsView(
+    ui: TasksUi,
+    showCompleted: Boolean,
+    vm: TasksViewModel,
+    onOpenTask: (Long) -> Unit,
+    onAdd: (Long) -> Unit,
+    onManageLists: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val shown = ui.shown ?: return
     val view = remember(ui.rows, shown.id) { TaskViews.listView(ui.rows, shown.id) }
@@ -221,6 +232,7 @@ private fun ListsView(ui: TasksUi, showCompleted: Boolean, vm: TasksViewModel, o
     Column(Modifier.fillMaxSize()) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ui.lists, key = { it.id }) { l -> ListChip(l, l.id == shown.id) { vm.showList(l.id) } }
+            item(key = "manage") { ManageChip(onManageLists) }
         }
         Box(Modifier.weight(1f)) {
             if (view.open.isEmpty() && !showCompleted) {
@@ -275,6 +287,20 @@ private fun ListChip(l: TaskListEntity, selected: Boolean, onClick: () -> Unit) 
             else -> null
         }
         if (tag != null) Text(tag, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ManageChip(onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(17.dp)
+    Row(
+        Modifier.height(34.dp).clip(shape).border(1.dp, c.outlineVariant, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_tune), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
+        Text(stringResource(R.string.manage_chip), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant)
     }
 }
 

@@ -354,7 +354,12 @@ data class TaskRow(
     val modified: Long,
     /** The text has a description (the list shows a small mark). */
     val hasNotes: Boolean,
+    /** CREATED (milliseconds), for "My order" without X-APPLE-SORT-ORDER. */
+    val createdAt: Long? = null,
 )
+
+/** Open and done tasks in one list. */
+data class TaskListCount(val listId: Long, val open: Int, val done: Int)
 
 /** A task's link to the server, for comparing with what the server lists. */
 data class TaskRef(val id: Long, val href: String, val etag: String?, val state: TaskState, val inConflict: Boolean)
@@ -401,7 +406,7 @@ interface TaskListDao {
 }
 
 private const val ROW = """id, listId, uid, summary, done, completedAt, priority, dueDay, dueMinute, dueAt, tags, parentUid, sortOrder,
-    hideSubtasks, repeats, hasAlarms, state, (conflictIcs IS NOT NULL) AS inConflict, modified, (description != '') AS hasNotes"""
+    hideSubtasks, repeats, hasAlarms, state, (conflictIcs IS NOT NULL) AS inConflict, modified, (description != '') AS hasNotes, createdAt"""
 
 @Dao
 interface TaskDao {
@@ -457,6 +462,17 @@ interface TaskDao {
     /** Tasks deleted here that the server still has. */
     @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state = 'DELETED' AND href IS NOT NULL ORDER BY id")
     suspend fun toDelete(accountId: Long): List<Long>
+
+    /** Open and done tasks per list, for Manage lists ("9 open · 5 done"). */
+    @Query(
+        """SELECT listId, SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done
+           FROM tasks WHERE accountId = :accountId AND state != 'DELETED' GROUP BY listId""",
+    )
+    fun observeListCounts(accountId: Long): Flow<List<TaskListCount>>
+
+    /** Changes in a list not sent yet (new, changed, deleted, or kept from a conflict). */
+    @Query("SELECT COUNT(*) FROM tasks WHERE listId = :listId AND (state != 'SYNCED' OR conflictIcs IS NOT NULL)")
+    suspend fun unsentInList(listId: Long): Int
 
     /** Tasks deleted here that never reached the server. */
     @Query("SELECT id FROM tasks WHERE accountId = :accountId AND state = 'DELETED' AND href IS NULL")

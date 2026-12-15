@@ -76,4 +76,26 @@ class SchemaTest {
             }
         }
     }
+
+    /** 4 → 5 adds who shared a list, moved tasks and creation times: lists and tasks stay as they were. */
+    @Test
+    fun version4To5KeepsTasks() {
+        helper.createDatabase("schema-test-5.db", 4).use { db ->
+            db.execSQL("INSERT INTO accounts (id, type, displayName) VALUES (1, 'LOCAL', 'This phone')")
+            db.execSQL("INSERT INTO task_lists (id, accountId, name, writable) VALUES (1, 1, 'Inbox', 1)")
+            db.execSQL(
+                """INSERT INTO tasks (accountId, listId, uid, ics, state, summary, description, done, priority, tags, hideSubtasks, repeats, hasAlarms, modified, editCounter, alarmsHandledUntil)
+                   VALUES (1, 1, 'u', 'BEGIN:VCALENDAR', 'SYNCED', 'Task', '', 0, 0, '', 0, 0, 0, 1, 0, 0)""",
+            )
+        }
+        helper.runMigrationsAndValidate("schema-test-5.db", 5, true).use { db ->
+            db.query("SELECT l.name, l.sharedBy, t.summary, t.movedToId, t.createdAt FROM task_lists l JOIN tasks t").use { c ->
+                org.junit.Assert.assertTrue(c.moveToFirst())
+                org.junit.Assert.assertEquals("Inbox", c.getString(0))
+                org.junit.Assert.assertTrue(c.isNull(1))
+                org.junit.Assert.assertEquals("Task", c.getString(2))
+                org.junit.Assert.assertTrue(c.isNull(3) && c.isNull(4))
+            }
+        }
+    }
 }

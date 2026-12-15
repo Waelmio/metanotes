@@ -1,0 +1,212 @@
+package app.metanotes.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.metanotes.backend.BackendException
+import app.metanotes.backend.NextcloudNotesApi
+import app.metanotes.backend.tasks.CalDavTasks
+import app.metanotes.backend.tasks.TasksBackend
+import app.metanotes.data.db.AccountEntity
+import app.metanotes.data.db.AccountType
+import app.metanotes.data.db.NotesDatabase
+import app.metanotes.data.db.TaskListEntity
+import app.metanotes.data.db.TaskState
+import app.metanotes.fakeserver.FakeNotesStore
+import app.metanotes.fakeserver.FakeServer
+import app.metanotes.fakeserver.FakeTasksStore
+import app.metanotes.pictures.PictureFiles
+import app.metanotes.pictures.UploadProgress
+import app.metanotes.sync.NotesSync
+import app.metanotes.sync.SyncResult
+import app.metanotes.sync.TaskListLock
+import app.metanotes.sync.TasksSync
+import java.io.File
+import java.io.IOException
+import java.time.ZoneId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Manage lists against the fake Nextcloud (inside the test, over HTTPS): changes go to the server first (choice 2). */
+@RunWith(AndroidJUnit4::class)
+class TaskListsRepositoryTest {
+    private val zone = ZoneId.systemDefault()
+    private val store = FakeTasksStore(zone).apply { seed() }
+    private val ca = FakeServer.testCa()
+    private val server = FakeServer(FakeNotesStore { System.currentTimeMillis() }, store, ca = ca)
+    private val clock = Clock { System.currentTimeMillis() }
+    private lateinit var client: OkHttpClient
+    private lateinit var db: NotesDatabase
+    private lateinit var tasks: TasksRepository
+    private lateinit var lists: TaskListsRepository
+    private lateinit var sync: NotesSync
+    private var accountId = 0L
+    private var offline = false
+
+    @Before
+    fun setUp() = runTest {
+        server.start()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(ca.certificate).build()
+        client = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
+        tasks = TasksRepository(db, clock, zone = TimeZoneSource { zone })
+        val lock = TaskListLock()
+        lists = TaskListsRepository(db, { backend() }, lock)
+        val notes = NextcloudNotesApi(client, server.apiUrl, FakeServer.DEFAULT_USER, FakeServer.DEFAULT_PASSWORD)
+        val tasksSync = TasksSync(db, { backend() }, clock, { false }, TimeZoneSource { zone }, lock)
+        sync = NotesSync(db, { notes }, clock, { false }, DeleteHolds { false }, PictureFiles(File(context.cacheDir, "lists-test-pictures")), UploadProgress(), tasksSync)
+        accountId = NotesRepository(db, clock).createServerAccount(
+            AccountEntity(type = AccountType.NEXTCLOUD, displayName = "alex@fake", serverUrl = server.apiUrl, userName = FakeServer.DEFAULT_USER),
+        )!!
+        tasks.turnOn(accountId)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        server.close()
+    }
+
+    private fun backend(): TasksBackend {
+        if (offline) throw BackendException.Unreachable(IOException("offline"))
+        return CalDavTasks(client, server.apiUrl, FakeServer.DEFAULT_USER, FakeServer.DEFAULT_PASSWORD)
+    }
+
+    private suspend fun syncOk() = sync.sync().also { assertFalse("sync failed: $it", it is SyncResult.Failed) }
+    private suspend fun list(name: String): TaskListEntity = db.taskLists().all(accountId).single { it.name == name }
+
+    @Test
+    fun aNewListIsMadeOnTheServerAndStaysAfterSync() = runTest {
+        syncOk()
+        val last = db.taskLists().all(accountId).mapNotNull { it.serverOrder }.max()
+        assertEquals(ListChange.Done, lists.create(accountId, "Garden & bikes", "#2E7D32"))
+        val made = list("Garden & bikes")
+        assertEquals("/remote.php/dav/calendars/alex/garden-bikes/", made.href)
+        assertEquals("#2E7D32", made.color)
+        // After the lists already there.
+        assertEquals(last + 1, made.serverOrder)
+        val onServer = store.list("garden-bikes")!!
+        assertEquals("Garden & bikes", onServer.name)
+        assertEquals(setOf("VTODO"), onServer.components)
+        // The next sync finds it on the server and keeps the same row, now with its sync token.
+        syncOk()
+        val after = list("Garden & bikes")
+        assertEquals(made.id, after.id)
+        assertNotNull(after.syncToken)
+        // A task added in it goes to the server.
+        tasks.add(made.id, "Oil the chain")
+        syncOk()
+        assertEquals(listOf("Oil the chain"), store.objects("garden-bikes").map { app.metanotes.fakeserver.FakeIcs.value(it.ics, "SUMMARY") })
+    }
+
+    @Test
+    fun renameRecolourReorderAndDelete() = runTest {
+        syncOk()
+        val work = list("Work")
+        assertEquals(ListChange.Done, lists.rename(work, "Job"))
+        assertEquals("Job", store.list("work")!!.name)
+        assertEquals(ListChange.Done, lists.recolor(list("Job"), "#D81B60"))
+        assertEquals("#D81B60", store.list("work")!!.color)
+        assertEquals("#D81B60", list("Job").color)
+        // Job first: every list whose place changed gets it on the server.
+        val ids = db.taskLists().all(accountId).sortedBy { it.serverOrder }.map { it.id }.toMutableList()
+        ids.remove(work.id)
+        ids.add(0, work.id)
+        assertEquals(ListChange.Done, lists.reorder(accountId, ids))
+        assertEquals(0, store.list("work")!!.order)
+        assertEquals(0, list("Job").serverOrder)
+        syncOk()
+        assertEquals(listOf("Job"), db.taskLists().all(accountId).filter { it.serverOrder == 0 }.map { it.name })
+        // Delete: the calendar goes to the server's trash, and the list and its tasks leave the phone.
+        val job = list("Job")
+        val inIt = db.tasks().all(accountId).count { it.listId == job.id }
+        assertTrue(inIt > 0)
+        assertEquals(ListChange.Done, lists.delete(job))
+        assertNull(store.list("work"))
+        assertEquals("Job", store.trash.single().name)
+        assertTrue(db.taskLists().all(accountId).none { it.id == job.id })
+        assertEquals(0, db.tasks().all(accountId).count { it.listId == job.id })
+        syncOk()
+        assertTrue(db.taskLists().all(accountId).none { it.name == "Job" })
+    }
+
+    @Test
+    fun offlineNothingChanges() = runTest {
+        syncOk()
+        offline = true
+        val home = list("Home")
+        assertEquals(ListChange.Offline, lists.create(accountId, "Later", null))
+        assertEquals(ListChange.Offline, lists.rename(home, "House"))
+        assertEquals(ListChange.Offline, lists.delete(home))
+        assertEquals("Home", list("Home").name)
+        assertEquals("Home", store.list("home")!!.name)
+        assertTrue(db.taskLists().all(accountId).none { it.name == "Later" })
+        assertNull(store.list("later"))
+        assertNull(lists.eventOnlyCalendars())
+        offline = false
+        assertEquals(1, lists.eventOnlyCalendars())
+    }
+
+    @Test
+    fun aSharedListIsTheOwnersToChange() = runTest {
+        syncOk()
+        val club = list("Club (shared, read-only)")
+        assertEquals("Sam", club.sharedBy)
+        assertNull(list("Home").sharedBy)
+        assertEquals(ListChange.Refused, lists.rename(club, "Mine"))
+        assertEquals(ListChange.Refused, lists.delete(club))
+        assertEquals("Club (shared, read-only)", store.list("shared")!!.name)
+        // Even when the app is asked anyway, the server refuses.
+        assertEquals(ListChange.Refused, lists.rename(club.copy(sharedBy = null), "Mine"))
+        assertEquals("Club (shared, read-only)", list("Club (shared, read-only)").name)
+    }
+
+    @Test
+    fun deletingSaysWhatWasNotSent() = runTest {
+        syncOk()
+        val home = list("Home")
+        assertEquals(0, lists.unsentIn(home.id))
+        tasks.add(home.id, "Not sent yet")
+        assertEquals(1, lists.unsentIn(home.id))
+        val counts = lists.counts(accountId).first().single { it.listId == home.id }
+        assertEquals(db.tasks().all(accountId).count { it.listId == home.id && it.state != TaskState.DELETED && !it.done }, counts.open)
+    }
+
+    @Test
+    fun listsOnThisPhoneOnly() = runTest {
+        db.close()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
+        tasks = TasksRepository(db, clock, zone = TimeZoneSource { zone })
+        offline = true // no server is ever asked
+        lists = TaskListsRepository(db, { backend() }, TaskListLock())
+        accountId = NotesRepository(db, clock).createLocalAccount()
+        tasks.turnOn(accountId)
+        assertEquals(ListChange.Done, lists.create(accountId, "Shopping", "#F9A825"))
+        val shopping = list("Shopping")
+        assertNull(shopping.href)
+        assertEquals(ListChange.Done, lists.rename(shopping, "Shops"))
+        assertEquals(ListChange.Done, lists.recolor(list("Shops"), "#00897B"))
+        assertEquals("#00897B", list("Shops").color)
+        assertEquals(ListChange.Done, lists.reorder(accountId, listOf(shopping.id, list("Inbox").id)))
+        assertEquals(0, list("Shops").serverOrder)
+        assertEquals(1, list("Inbox").serverOrder)
+        tasks.add(shopping.id, "Bread")
+        assertEquals(ListChange.Done, lists.delete(list("Shops")))
+        assertEquals(listOf("Inbox"), db.taskLists().all(accountId).map { it.name })
+        assertTrue(db.tasks().all(accountId).isEmpty())
+    }
+}

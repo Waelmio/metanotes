@@ -25,6 +25,17 @@ import app.metanotes.tasks.with
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Held while the sync reads and copies the server's lists, and while Manage lists changes a list on the server,
+ * so neither sees half of the other (a list created a moment ago is never taken for one removed on the server).
+ */
+@Singleton
+class TaskListLock @Inject constructor() {
+    val mutex = Mutex()
+}
 
 /** Gives the task backend for an account: null for a local account, or when its password can't be read. */
 fun interface TasksBackendProvider {
@@ -70,6 +81,7 @@ class TasksSync @Inject constructor(
     private val clock: Clock,
     private val holds: TaskDeleteHolds,
     private val zone: TimeZoneSource,
+    private val listLock: TaskListLock = TaskListLock(),
 ) : TasksSyncStep {
     override suspend fun run(account: AccountEntity, issues: SyncIssues): TaskCounts {
         if (!account.tasksOn || account.type != AccountType.NEXTCLOUD) return TaskCounts()
@@ -91,15 +103,19 @@ class TasksSync @Inject constructor(
         var sendAgain = false
 
         suspend fun all() {
-            val remote = try {
-                backend.lists()
-            } catch (e: BackendException) {
-                if (stopsTheRun(e) || e is BackendException.Locked) throw e
-                issues.reportTask(accountId, null, SyncIssueKind.TASKS_UNAVAILABLE, "The server's task lists could not be read: ${e.message}")
-                return
+            val read = listLock.mutex.withLock {
+                val remote = try {
+                    backend.lists()
+                } catch (e: BackendException) {
+                    if (stopsTheRun(e) || e is BackendException.Locked) throw e
+                    issues.reportTask(accountId, null, SyncIssueKind.TASKS_UNAVAILABLE, "The server's task lists could not be read: ${e.message}")
+                    return@withLock false
+                }
+                updateLists(remote)
+                true
             }
+            if (!read) return
             issues.tasksAvailable(accountId)
-            updateLists(remote)
             sendDeletions()
             sendChanges()
             for (list in lists.all(accountId)) {
@@ -122,10 +138,10 @@ class TasksSync @Inject constructor(
             for (r in wanted) {
                 val old = phone.firstOrNull { it.href == r.href }
                 if (old == null) {
-                    lists.insert(TaskListEntity(accountId = accountId, href = r.href, name = r.name, color = r.color, serverOrder = r.order, writable = r.writable))
+                    lists.insert(TaskListEntity(accountId = accountId, href = r.href, name = r.name, color = r.color, serverOrder = r.order, writable = r.writable, sharedBy = r.sharedBy))
                     changed++
                 } else {
-                    val fresh = old.copy(name = r.name, color = r.color, serverOrder = r.order, writable = r.writable)
+                    val fresh = old.copy(name = r.name, color = r.color, serverOrder = r.order, writable = r.writable, sharedBy = r.sharedBy)
                     if (fresh != old) { lists.update(fresh); changed++ }
                 }
             }

@@ -65,6 +65,9 @@ class TaskDetailViewModel @AssistedInject constructor(
     @Assisted val taskId: Long,
     private val repo: TasksRepository,
     private val undo: TaskUndo,
+    private val settings: app.metanotes.data.AppSettings,
+    private val reminders: app.metanotes.tasks.ReminderScheduler,
+    private val notifier: app.metanotes.tasks.ReminderNotifier,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     @AssistedFactory
@@ -126,6 +129,34 @@ class TaskDetailViewModel @AssistedInject constructor(
     private fun change(f: (String) -> String) {
         appScope.launch { repo.edit(taskId, f) }
     }
+
+    /** Settings → All-day reminder time, minutes after midnight. */
+    val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
+
+    /** A reminder from the sheet (choice 17). One set for a time already past is not rung. */
+    fun addReminder(p: app.metanotes.backend.ical.Reminders.Preset) {
+        val due = ui.value.v?.due ?: return
+        val trigger = app.metanotes.backend.ical.Reminders.trigger(p, due, java.time.ZoneId.systemDefault(), java.time.LocalTime.of(9, 0))
+        addAlarm(trigger)
+    }
+
+    fun addReminderAt(at: java.time.Instant) = addAlarm(VTodo.Trigger.Absolute(at))
+
+    private fun addAlarm(trigger: VTodo.Trigger) {
+        appScope.launch {
+            repo.alarmsHandledNow(taskId)
+            repo.edit(taskId) { ICalEdit.addAlarm(it, trigger, ui.value.task?.summary.orEmpty()) }
+        }
+    }
+
+    fun removeReminder(index: Int) = change { ICalEdit.removeAlarm(it, index) }
+
+    /** "Later…": ring once more at [at] (this phone only). */
+    fun later(at: Long) = appScope.launch { reminders.snooze(taskId, at) }
+
+    fun canRingExactly(): Boolean = reminders.canRingExactly()
+
+    fun notificationsOn(): Boolean = notifier.enabled()
 
     fun setDone(done: Boolean) = appScope.launch { repo.setDone(taskId, done) }
     fun setSubDone(id: Long, done: Boolean) = appScope.launch { repo.setDone(id, done) }

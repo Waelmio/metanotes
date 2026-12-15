@@ -7,6 +7,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +46,8 @@ import kotlinx.coroutines.launch
 class TasksSettingsViewModel @Inject constructor(
     private val tasks: TasksRepository,
     private val settings: AppSettings,
+    private val reminders: app.metanotes.tasks.ReminderScheduler,
+    private val notifier: app.metanotes.tasks.ReminderNotifier,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val accountId = MutableStateFlow<Long?>(null)
@@ -61,6 +64,11 @@ class TasksSettingsViewModel @Inject constructor(
         if (id == null) kotlinx.coroutines.flow.flowOf(emptyList()) else tasks.lists(id)
     }.map { TaskViews.sortLists(it).filter { l -> l.writable } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
+    fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }
+    fun canRingExactly() = reminders.canRingExactly()
+    fun notificationsOn() = notifier.enabled()
+
     fun setView(v: TaskView) = viewModelScope.launch { settings.setTaskView(v) }
     fun setDefaultList(id: Long) = viewModelScope.launch { settings.setDefaultTaskList(id) }
     fun turnOn(id: Long) = appScope.launch { tasks.turnOn(id) }
@@ -68,7 +76,7 @@ class TasksSettingsViewModel @Inject constructor(
     suspend fun unsent(id: Long) = tasks.unsentCount(id)
 }
 
-/** Settings → "Tasks and reminders" (mockup Settings; reminders' rows come with the reminders). */
+/** Settings → "Tasks and reminders" (mockup Settings). */
 @Composable
 fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hiltViewModel()) {
     vm.follow(account.id)
@@ -116,7 +124,50 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             Value(listName(current))
         }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val use24h = android.text.format.DateFormat.is24HourFormat(context)
+    val allDay by vm.allDayMinute.collectAsStateWithLifecycle()
+    // The phone's pages can change these two: looked at again on return.
+    var resumed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        resumed++
+        onPauseOrDispose { }
+    }
+    val notificationsOn = remember(resumed) { vm.notificationsOn() }
+    val exact = remember(resumed) { vm.canRingExactly() }
+    SettingRow(onClick = { dialog = "allday" }) {
+        Label(stringResource(R.string.setting_all_day_time), null, Modifier.weight(1f))
+        Value(app.metanotes.ui.tasks.timeText(allDay, use24h))
+    }
+    SettingRow(onClick = {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
+    }) {
+        Label(stringResource(R.string.setting_notifications), null, Modifier.weight(1f))
+        Value(stringResource(if (notificationsOn) R.string.setting_on else R.string.setting_off))
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+        SettingRow(onClick = {
+            context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + context.packageName)),
+            )
+        }) {
+            Label(
+                stringResource(R.string.setting_exact_alarms),
+                if (exact) null else stringResource(R.string.setting_not_allowed),
+                Modifier.weight(1f),
+            )
+            Value(stringResource(if (exact) R.string.setting_allowed else R.string.setting_off))
+        }
+    }
     when (dialog) {
+        "allday" -> app.metanotes.ui.tasks.TimeDialog(
+            start = allDay, use24h = use24h, onAllDay = { dialog = null },
+            onPick = { vm.setAllDayMinute(it); dialog = null },
+            dismissText = R.string.cancel,
+        )
         "list" -> ChoiceDialog(
             stringResource(R.string.settings_default_list),
             lists.map { listName(it) },

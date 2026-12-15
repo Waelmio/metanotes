@@ -280,13 +280,13 @@ fun DateDialog(start: Long?, onDismiss: () -> Unit, onClear: () -> Unit, onPick:
 /** Picks a time of day, or "All day". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeDialog(start: Int?, use24h: Boolean, onAllDay: () -> Unit, onPick: (Int) -> Unit) {
+fun TimeDialog(start: Int?, use24h: Boolean, onAllDay: () -> Unit, onPick: (Int) -> Unit, dismissText: Int = R.string.all_day) {
     val state = rememberTimePickerState(initialHour = (start ?: 9 * 60) / 60, initialMinute = (start ?: 0) % 60, is24Hour = use24h)
     AlertDialog(
         onDismissRequest = onAllDay,
         title = { Text(stringResource(R.string.pick_time)) },
         text = { TimePicker(state) },
         confirmButton = { TextButton(onClick = { onPick(state.hour * 60 + state.minute) }) { Text(stringResource(R.string.ok)) } },
-        dismissButton = { TextButton(onClick = onAllDay) { Text(stringResource(R.string.all_day)) } },
+        dismissButton = { TextButton(onClick = onAllDay) { Text(stringResource(dismissText)) } },
     )
 }

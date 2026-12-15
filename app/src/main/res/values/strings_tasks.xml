@@ -164,4 +164,40 @@
         <item quantity="other">Tasks · %d</item>
     </plurals>
     <string name="issue_task_two_versions_text">Changed on the server and on this phone. Your version is kept with the task: open it to choose.</string>
+    <!-- Reminders (Step 6) -->
+    <string name="reminders_channel">Reminders</string>
+    <string name="reminders_channel_text">Task reminders, rung by this phone, also offline.</string>
+    <string name="reminder_due">Due %1$s</string>
+    <string name="reminder_subtasks_open">%1$d of %2$d subtasks open</string>
+    <string name="reminder_done">Done</string>
+    <string name="reminder_snooze">Snooze 15 min</string>
+    <string name="reminder_later">Later…</string>
+    <string name="reminders_due">Due %1$s</string>
+    <string name="reminders_no_due">No due date: only a set date and time.</string>
+    <string name="reminders_add">Add</string>
+    <string name="reminder_at_due">At due time</string>
+    <string name="reminder_15_min">15 minutes before</string>
+    <string name="reminder_1_hour">1 hour before</string>
+    <string name="reminder_day_before">Day before at %1$s</string>
+    <string name="reminder_pick">Pick date and time…</string>
+    <string name="remove_reminder">Remove reminder</string>
+    <string name="add_reminder">Add reminder</string>
+    <string name="notifications_off_title">Notifications are off.</string>
+    <string name="notifications_off_text">Reminders can\'t show until they are allowed.</string>
+    <string name="allow_notifications">Allow notifications</string>
+    <string name="exact_off_title">Exact alarms are off.</string>
+    <string name="exact_off_text">Reminders may ring up to 10 minutes late.</string>
+    <string name="exact_allow">Allow exact alarms</string>
+    <string name="later_title">Remind me again</string>
+    <string name="later_text">On this phone only.</string>
+    <string name="later_hour">In 1 hour</string>
+    <string name="later_evening">This evening at %1$s</string>
+    <string name="later_tomorrow">Tomorrow at %1$s</string>
+    <string name="setting_all_day_time">All-day reminder time</string>
+    <string name="setting_notifications">Notifications</string>
+    <string name="setting_exact_alarms">Exact alarms</string>
+    <string name="setting_on">On</string>
+    <string name="setting_off">Off</string>
+    <string name="setting_allowed">Allowed</string>
+    <string name="setting_not_allowed">Off: may ring up to 10 minutes late</string>
 </resources>

@@ -481,4 +481,12 @@ interface TaskDao {
     /** Open tasks with reminders the phone rings, for setting the next alarm. */
     @Query("SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)")
     suspend fun withAlarms(): List<TaskEntity>
+
+    /** The same, followed: the reminders are planned again whenever one of these tasks changes. */
+    @Query("SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)")
+    fun observeWithAlarms(): Flow<List<TaskEntity>>
+
+    /** This phone's own reminder state (never sent): done with up to [handledUntil], ring again at [snoozedUntil]. */
+    @Query("UPDATE tasks SET alarmsHandledUntil = :handledUntil, snoozedUntil = :snoozedUntil WHERE id = :id")
+    suspend fun setAlarmState(id: Long, handledUntil: Long, snoozedUntil: Long?)
 }

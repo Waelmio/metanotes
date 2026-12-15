@@ -267,6 +267,15 @@ class TasksRepository @Inject constructor(
         db.issues().clearForTask(id, CONFLICT_KINDS)
     }
 
+    /**
+     * A reminder is being added: the times already past are done with, so a reminder set for a moment gone by
+     * does not ring at once. A snooze stays.
+     */
+    suspend fun alarmsHandledNow(id: Long) {
+        val t = tasks.get(id) ?: return
+        tasks.setAlarmState(id, maxOf(t.alarmsHandledUntil, clock.now()), t.snoozedUntil)
+    }
+
     /** The fields of a task's conflict. */
     fun conflictFields(t: TaskEntity): List<TaskMerge.Field> =
         t.conflictFields.orEmpty().split(',').mapNotNull { n -> TaskMerge.Field.entries.firstOrNull { it.name == n } }

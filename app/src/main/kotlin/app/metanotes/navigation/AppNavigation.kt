@@ -45,7 +45,10 @@ data object Settings : NavKey
 
 /** A task's page. */
 @Serializable
-data class TaskDetail(val taskId: Long) : NavKey
+data class TaskDetail(val taskId: Long, val later: Boolean = false) : NavKey
+
+/** A task a reminder notification asks to open; [later]: with the "Remind me again" sheet up. */
+data class OpenTask(val taskId: Long, val later: Boolean)
 
 /** Search across the notes (opened from the home's search bar). */
 @Serializable
@@ -101,12 +104,12 @@ internal fun NavBackStack<NavKey>.replace(current: NavKey, key: NavKey) {
 }
 
 @Composable
-fun AppNavigation(root: RootViewModel = hiltViewModel()) {
+fun AppNavigation(openTask: OpenTask? = null, onTaskOpened: () -> Unit = {}, root: RootViewModel = hiltViewModel()) {
     val state by root.state.collectAsStateWithLifecycle()
     when (val s = state) {
         RootState.Loading -> Unit
         RootState.NoAccount -> SetupNavigation(root)
-        is RootState.Ready -> NotesNavigation()
+        is RootState.Ready -> NotesNavigation(openTask, onTaskOpened)
     }
 }
 
@@ -129,8 +132,16 @@ private fun SetupNavigation(root: RootViewModel) {
 }
 
 @Composable
-private fun NotesNavigation() {
+private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit) {
     val backStack = rememberNavBackStack(NotesHome)
+    androidx.compose.runtime.LaunchedEffect(openTask) {
+        if (openTask != null) {
+            // Whatever was open stays below; the task goes on top (its old page, if open, is replaced).
+            backStack.removeAll { it is TaskDetail && it.taskId == openTask.taskId }
+            backStack.add(TaskDetail(openTask.taskId, openTask.later))
+            onTaskOpened()
+        }
+    }
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.back() },
@@ -161,7 +172,7 @@ private fun NotesNavigation() {
             }
             entry<Licences> { key -> LicencesScreen(onBack = { backStack.close(key) }) }
             entry<TaskDetail> { key ->
-                TaskDetailScreen(key.taskId, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+                TaskDetailScreen(key.taskId, later = key.later, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
             }
             entry<NoteEditor> { key ->
                 NoteEditorScreen(

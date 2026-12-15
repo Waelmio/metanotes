@@ -1,5 +1,6 @@
 package app.metanotes
 
+import android.content.Intent
 import android.os.Bundle
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -9,10 +10,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.data.AppSettings
 import app.metanotes.data.ThemeChoice
 import app.metanotes.navigation.AppNavigation
+import app.metanotes.navigation.OpenTask
 import app.metanotes.ui.theme.MetanotesTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -21,9 +24,13 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var settings: AppSettings
 
+    /** A task to open, from a reminder notification (tapped, or its Later…). */
+    private val openTask = mutableStateOf<OpenTask?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) taskFrom(intent)
         setContent {
             // Null until the settings are read (a few milliseconds): the phone's own setting meanwhile.
             val theme by settings.theme.collectAsStateWithLifecycle(initialValue = null)
@@ -41,13 +48,35 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            MetanotesTheme(darkTheme = dark, dynamicColor = wallpaper) { AppNavigation() }
+            MetanotesTheme(darkTheme = dark, dynamicColor = wallpaper) {
+                AppNavigation(openTask = openTask.value, onTaskOpened = { openTask.value = null })
+            }
         }
     }
 
-    private companion object {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        taskFrom(intent)
+    }
+
+    private fun taskFrom(intent: Intent?) {
+        intent ?: return
+        val open = intent.getLongExtra(EXTRA_OPEN_TASK, -1L)
+        val later = intent.getLongExtra(EXTRA_LATER_TASK, -1L)
+        when {
+            later >= 0 -> openTask.value = OpenTask(later, later = true)
+            open >= 0 -> openTask.value = OpenTask(open, later = false)
+        }
+        intent.removeExtra(EXTRA_OPEN_TASK)
+        intent.removeExtra(EXTRA_LATER_TASK)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TASK = "app.metanotes.open_task"
+        const val EXTRA_LATER_TASK = "app.metanotes.later_task"
+
         // The same see-through bars Android's edge-to-edge uses by default.
-        val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
-        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+        private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 }

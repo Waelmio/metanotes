@@ -128,6 +128,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[defaultListKey] = id }
     }
 
+    private val allDayReminderKey = androidx.datastore.preferences.core.intPreferencesKey("all_day_reminder_minute")
+
+    /** Settings → All-day reminder time (choice 17), minutes after midnight; 9:00 until changed. */
+    val allDayReminderMinute: Flow<Int> = store.data.map { it[allDayReminderKey] ?: 9 * 60 }
+
+    suspend fun setAllDayReminderMinute(minute: Int) {
+        store.edit { it[allDayReminderKey] = minute.coerceIn(0, 24 * 60 - 1) }
+    }
+
     private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key<String>, default: E): E =
         this[key]?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
 }

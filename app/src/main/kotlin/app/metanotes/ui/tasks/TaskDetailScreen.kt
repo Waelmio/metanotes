@@ -91,6 +91,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TaskDetailScreen(
     taskId: Long,
+    later: Boolean = false,
     onBack: () -> Unit,
     onOpenTask: (Long) -> Unit,
     vm: TaskDetailViewModel = hiltViewModel<TaskDetailViewModel, TaskDetailViewModel.Factory>(key = "task-$taskId") { it.create(taskId) },
@@ -101,6 +102,9 @@ fun TaskDetailScreen(
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSubs by rememberSaveable { mutableStateOf(0) }
     var pickedDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Opened from a reminder's "Later…": the sheet is up first.
+    var showLater by rememberSaveable { mutableStateOf(later) }
+    val allDayMinute by vm.allDayMinute.collectAsStateWithLifecycle()
 
     Surface(Modifier.fillMaxSize(), color = c.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -182,8 +186,9 @@ fun TaskDetailScreen(
                         fontWeight = if (late) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
-                Field(stringResource(R.string.field_reminders), onClick = null) {
-                    val rings = v.alarms.filter { TaskFields.ringable(it, v) }.mapNotNull { AlarmTimes.ringAt(it, v, zone) }.sorted()
+                Field(stringResource(R.string.field_reminders), onClick = if (writable) ({ dialog = "reminders" }) else null) {
+                    val allDay = java.time.LocalTime.of(allDayMinute / 60, allDayMinute % 60)
+                    val rings = v.alarms.filter { TaskFields.ringable(it, v) }.mapNotNull { AlarmTimes.ringAt(it, v, zone, allDay) }.sorted()
                     if (rings.isEmpty()) Text(stringResource(R.string.no_reminders), color = c.onSurfaceVariant)
                     else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (r in rings) Pill(ringLabel(r, zone, today, use24h, words))
@@ -230,7 +235,9 @@ fun TaskDetailScreen(
                 Footer(v)
             }
 
+            if (showLater) LaterSheet(allDayMinute, onPick = { at -> vm.later(at); showLater = false }, onDismiss = { showLater = false })
             when (dialog) {
+                "reminders" -> ReminderSheet(v, allDayMinute, vm, onDismiss = { dialog = null })
                 "delete" -> AlertDialog(
                     onDismissRequest = { dialog = null },
                     title = {
@@ -392,7 +399,7 @@ private fun Pill(text: String) {
 }
 
 /** When a reminder rings, in the due date's words ("Today 17:30", "Tue 9:00"). */
-private fun ringLabel(at: Instant, zone: ZoneId, today: LocalDate, use24h: Boolean, words: DueWords): String {
+internal fun ringLabel(at: Instant, zone: ZoneId, today: LocalDate, use24h: Boolean, words: DueWords): String {
     val z = at.atZone(zone)
     return DueText.label(z.toLocalDate().toEpochDay(), z.hour * 60 + z.minute, today, use24h, words)
 }

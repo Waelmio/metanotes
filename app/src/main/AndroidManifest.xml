@@ -11,6 +11,12 @@
          camera can still install the app (typing the details, or reading the code from a picture). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Task reminders (choices 18-20): the notification itself (Android 13+ asks when the first reminder is set),
+         ringing on time (Android 14+ leaves it off until allowed on its page), and setting the next alarm again
+         after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".MetanotesApp"
@@ -30,6 +36,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Rings task reminders, and sets the next one again when the clock, the time zone or the app changes. -->
+        <receiver android:name=".tasks.ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <!-- The reminder notification's Done and Snooze 15 min. -->
+        <receiver android:name=".tasks.ReminderActionReceiver" android:exported="false" />
         <!-- Hands the camera app a file to write the photo into ("Take photo" in a note). -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -306,7 +306,7 @@ private sealed interface ListDialog {
     data class Delete(val list: TaskListEntity, val tasks: Int, val unsent: Int) : ListDialog
 }
 
-/** "Default list · 4 open", "Hidden, reminders still ring · 2 open", "Shared by Sam · read only · 2 open", "9 open · 5 done". */
+/** "Default list · 4 open", "Hidden, no reminders · 2 open", "Shared by Sam · read only · 2 open", "9 open · 5 done". */
 @Composable
 private fun subtitle(l: TaskListEntity, ui: ManageListsUi): String {
     val parts = ArrayList<String>()

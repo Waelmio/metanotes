@@ -34,8 +34,18 @@ object Reminders {
     fun ringable(a: VTodo.Alarm, v: VTodo, phoneZone: ZoneId): Boolean =
         (a.action.equals("DISPLAY", true) || a.action.equals("AUDIO", true)) && AlarmTimes.ringAt(a, v, phoneZone) != null
 
-    /** One task as the planner sees it: its reminders are done with up to [handledUntil]; [snoozedUntil] rings once. */
-    data class Item(val taskId: Long, val v: VTodo?, val handledUntil: Long, val snoozedUntil: Long?)
+    /**
+     * One task as the planner sees it: its reminders are done with up to [handledUntil]; [snoozedUntil] rings once.
+     * [anyAge]: what it missed rings however long ago (its list was hidden and is shown again).
+     */
+    data class Item(val taskId: Long, val v: VTodo?, val handledUntil: Long, val snoozedUntil: Long?, val anyAge: Boolean = false)
+
+    /** When [v]'s reminders ring on the phone, past and future ones, in milliseconds. Empty for a done task. */
+    fun times(v: VTodo?, phoneZone: ZoneId, allDayTime: LocalTime): List<Long> {
+        if (v == null || v.done || v.cancelled) return emptyList()
+        return v.alarms.filter { it.action.equals("DISPLAY", true) || it.action.equals("AUDIO", true) }
+            .mapNotNull { AlarmTimes.ringAt(it, v, phoneZone, allDayTime)?.toEpochMilli() }
+    }
 
     /**
      * What to do at [now]: [ring] the tasks with a reminder that came due (at most [maxLate] ago, else [quiet]: they
@@ -51,17 +61,13 @@ object Reminders {
             val times = buildList {
                 val v = it.v
                 if (v != null && !v.done && !v.cancelled) {
-                    for (a in v.alarms) {
-                        if (!a.action.equals("DISPLAY", true) && !a.action.equals("AUDIO", true)) continue
-                        val t = AlarmTimes.ringAt(a, v, phoneZone, allDayTime)?.toEpochMilli() ?: continue
-                        if (t > it.handledUntil) add(t)
-                    }
+                    addAll(times(v, phoneZone, allDayTime).filter { t -> t > it.handledUntil })
                     it.snoozedUntil?.let(::add)
                 }
             }
             val due = times.filter { t -> t <= now }
             if (due.isNotEmpty()) {
-                if (due.max() >= now - maxLate.toMillis()) ring += it.taskId else quiet += it.taskId
+                if (it.anyAge || due.max() >= now - maxLate.toMillis()) ring += it.taskId else quiet += it.taskId
             }
             times.filter { t -> t > now }.minOrNull()?.let { t -> if (next == null || t < next!!) next = t }
         }

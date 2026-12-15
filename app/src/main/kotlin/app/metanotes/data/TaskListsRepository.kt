@@ -84,7 +84,10 @@ class TaskListsRepository @Inject constructor(
     suspend fun recolor(list: TaskListEntity, color: String): ListChange =
         change(list, { it.updateList(list.href!!, color = color) }) { it.copy(color = color) }
 
-    /** Hides a list on this phone, or shows it again. Nothing is sent: it still syncs, and its reminders still ring. */
+    /**
+     * Hides a list on this phone, or shows it again. Nothing is sent, and it still syncs. While hidden its
+     * reminders don't ring; shown again, the ones missed ring (the reminder planner follows this change).
+     */
     suspend fun setHidden(list: TaskListEntity, hidden: Boolean) = lists.setHidden(list.id, hidden)
 
     /**

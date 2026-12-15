@@ -47,6 +47,10 @@ class RemindersTest {
         // At 16:30: rings, next is 17:00.
         assertEquals(Reminders.Plan(listOf(1L), emptyList(), ms("2026-12-14T17:00:00Z")), Reminders.plan(items, ms("2026-12-14T16:30:00Z"), paris, nine))
         // Handled up to 16:30: only 17:00 is left.
+        // Two weeks late: passed over, but not when its list was hidden meanwhile; then once, not per reminder.
+        val late = ms("2026-12-28T12:00:00Z")
+        assertEquals(Reminders.Plan(emptyList(), listOf(1L), null), Reminders.plan(items, late, paris, nine))
+        assertEquals(Reminders.Plan(listOf(1L), emptyList(), null), Reminders.plan(items.map { it.copy(anyAge = true) }, late, paris, nine))
         val handled = listOf(Reminders.Item(1, a, handledUntil = ms("2026-12-14T16:30:00Z"), snoozedUntil = null))
         assertEquals(Reminders.Plan(emptyList(), emptyList(), ms("2026-12-14T17:00:00Z")), Reminders.plan(handled, ms("2026-12-14T16:45:00Z"), paris, nine))
     }

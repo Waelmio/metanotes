@@ -64,18 +64,23 @@ class ReminderScheduler @Inject constructor(
         val now = clock.now()
         val z = zone.zone()
         val minute = settings.allDayReminderMinute.first()
+        // Read before the tasks: a list shown again right after this rings its missed ones at the next run.
+        val missed = db.taskLists().toRingMissed()
         val rows = tasks.withAlarms()
-        val items = rows.map { Reminders.Item(it.id, VTodo.parse(it.ics, z), it.alarmsHandledUntil, it.snoozedUntil) }
+        val items = rows.map { Reminders.Item(it.id, VTodo.parse(it.ics, z), it.alarmsHandledUntil, it.snoozedUntil, anyAge = it.listId in missed) }
         val plan = Reminders.plan(items, now, z, LocalTime.of(minute / 60, minute % 60))
-        for (id in plan.ring) {
-            show(rows.first { it.id == id }, quiet = false)
+        // Several at once (a list shown again): one sound.
+        for ((i, id) in plan.ring.withIndex()) {
+            show(rows.first { it.id == id }, quiet = i > 0)
             tasks.setAlarmState(id, now, null)
         }
         for (id in plan.quiet) tasks.setAlarmState(id, now, null)
-        // A task that was ticked or deleted elsewhere: its notification goes. One that got or lost its open
+        if (missed.isNotEmpty()) db.taskLists().missedRung(missed)
+        // A task that was ticked or deleted elsewhere, or whose list is hidden now: its notification goes. One that got or lost its open
         // subtasks: its Done now asks, or no longer does.
         val open = rows.associateBy { it.id }
         for (id in notifier.showing()) {
+            if (id in plan.ring) continue
             val t = open[id]
             if (t == null) notifier.cancel(id)
             else if (notifier.doneAsks(id) == (repo.openSubtasksWhenTicked(id) == 0)) show(t, quiet = true)

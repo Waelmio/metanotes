@@ -210,8 +210,10 @@ data class TaskListEntity(
     val keptFrom: String? = null,
     /** A calendar someone shared with the user: their name ("Shared by Sam"); null for the user's own lists. */
     val sharedBy: String? = null,
-    /** Hidden in Manage lists, on this phone only: not in the views, the badge, search or the pickers. Changed only by `setHidden`. */
+    /** Hidden in Manage lists, on this phone only: not in the views, the badge, search or the pickers, and its reminders don't ring. Changed only by `setHidden`. */
     @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
+    /** Shown again just now: the reminders that came due while it was hidden ring at the next planning, which clears this. */
+    @ColumnInfo(defaultValue = "0") val ringMissed: Boolean = false,
 )
 
 /**

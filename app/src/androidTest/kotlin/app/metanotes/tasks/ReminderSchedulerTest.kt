@@ -56,6 +56,9 @@ class ReminderSchedulerTest {
     @Before
     fun setUp() = runTest {
         context = ApplicationProvider.getApplicationContext()
+        // So the notifications really show (Android 13+ asks for it).
+        if (android.os.Build.VERSION.SDK_INT >= 33) androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         db = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
         repo = TasksRepository(db, clock, zone = TimeZoneSource { zone })
         storeFile = File(context.cacheDir, "reminder-test-${System.nanoTime()}.preferences_pb")
@@ -122,6 +125,49 @@ class ReminderSchedulerTest {
         assertTrue(id !in notifier.showing())
         // Kept in the task all the same.
         assertEquals(1, VTodo.parse(db.tasks().get(id)!!.ics)!!.alarms.size)
+    }
+
+    /** Hidden: silent, also snoozed ones, and what shows goes. Shown again: what it missed rings once, whatever its age. */
+    @Test
+    fun aHiddenListIsSilentAndRingsWhatItMissedWhenShownAgain() = runTest {
+        val rung = task("Rung before", Instant.parse("2026-12-14T16:10:00Z"))
+        val snoozed = task("Snoozed", Instant.parse("2026-12-14T16:10:00Z"))
+        val missed = task("Missed", Instant.parse("2026-12-14T18:00:00Z"), Duration.ofHours(1))
+        val ticked = task("Ticked meanwhile", Instant.parse("2026-12-14T18:00:00Z"))
+        val future = task("Future", Instant.parse("2027-02-01T10:00:00Z"))
+        now = Instant.parse("2026-12-14T16:10:00Z").toEpochMilli()
+        scheduler.run()
+        val before = now
+        scheduler.snooze(snoozed, now + 15 * 60_000L)
+        if (notifier.enabled()) assertTrue(await { rung in notifier.showing() })
+
+        db.taskLists().setHidden(listId, true)
+        scheduler.run()
+        assertTrue(await { notifier.showing().isEmpty() })
+        now = Instant.parse("2026-12-30T12:00:00Z").toEpochMilli()
+        scheduler.run()
+        assertTrue(notifier.showing().isEmpty())
+        assertEquals("not marked as rung", 0L, db.tasks().get(missed)!!.alarmsHandledUntil)
+        repo.setDone(ticked, true)
+
+        db.taskLists().setHidden(listId, false)
+        scheduler.run()
+        assertEquals(now, db.tasks().get(missed)!!.alarmsHandledUntil)
+        assertEquals(now, db.tasks().get(snoozed)!!.alarmsHandledUntil)
+        assertNull(db.tasks().get(snoozed)!!.snoozedUntil)
+        assertEquals("had rung before", before, db.tasks().get(rung)!!.alarmsHandledUntil)
+        assertEquals(0L, db.tasks().get(ticked)!!.alarmsHandledUntil)
+        if (notifier.enabled()) assertTrue(await { notifier.showing().toSet() == setOf(missed, snoozed) })
+        assertTrue(db.taskLists().toRingMissed().isEmpty())
+        // The next ones ring as usual.
+        now = Instant.parse("2027-02-01T10:00:00Z").toEpochMilli()
+        scheduler.run()
+        assertEquals(now, db.tasks().get(future)!!.alarmsHandledUntil)
+    }
+
+    private fun await(what: () -> Boolean): Boolean {
+        repeat(60) { if (what()) return true else Thread.sleep(50) }
+        return false
     }
 
     /** A notification can't ask: with open subtasks its Done opens the app, also when they change while it shows. */

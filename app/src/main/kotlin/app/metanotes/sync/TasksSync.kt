@@ -501,7 +501,9 @@ class TasksSync @Inject constructor(
                 // Waiting to be sent: never overwritten here (sending merges it).
                 if (row.state != TaskState.SYNCED) return@withTransaction false
                 if (sameText(row.ics, r.ics) && row.etag == r.etag) return@withTransaction false
-                tasks.update(row.copy(ics = r.ics, etag = r.etag, modified = now, alarmsHandledUntil = now).with(f))
+                // In a hidden list nothing rang: what came due stays missed, and rings when the list is shown again.
+                val handled = if (lists.get(row.listId)?.hidden == true) row.alarmsHandledUntil else now
+                tasks.update(row.copy(ics = r.ics, etag = r.etag, modified = now, alarmsHandledUntil = handled).with(f))
                 true
             }
             if (did) changed++

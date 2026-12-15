@@ -126,14 +126,23 @@ class TaskListsRepositoryTest {
         syncOk()
         val home = list("Home")
         lists.setHidden(home, true)
-        tasks.add(home.id, "Only here")
+        // Changed on the server while hidden: its reminders before now still count as missed.
+        val bill = tasks.rows(accountId).first().first { it.listId == home.id && it.hasAlarms && !it.done }.id
+        val handled = tasks.task(bill)!!.alarmsHandledUntil
         val b = backend()
+        val on = b.fetch(home.href!!, listOf(tasks.task(bill)!!.href!!)).single()
+        b.update(on.href, app.metanotes.backend.ical.ICalEdit.summary(on.ics, "Changed on the web"), on.etag!!)
+        syncOk()
+        assertEquals("Changed on the web", tasks.task(bill)!!.summary)
+        assertEquals(handled, tasks.task(bill)!!.alarmsHandledUntil)
+        tasks.add(home.id, "Only here")
         b.deleteList(home.href!!)
         (b as? AutoCloseable)?.close()
         syncOk()
         val kept = db.taskLists().get(home.id)!!
         assertEquals("Home", kept.keptFrom)
         assertFalse(kept.hidden)
+        assertTrue("what it missed rings", kept.ringMissed)
     }
 
     @Test

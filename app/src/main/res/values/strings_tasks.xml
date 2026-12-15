@@ -214,9 +214,9 @@
     <string name="manage_chip">Manage</string>
     <string name="lists_intro_server">Lists are task calendars on %1$s. Drag to reorder.</string>
     <string name="lists_intro_phone">Lists on this phone. Drag to reorder.</string>
-    <string name="lists_hide_help_server">Switch a list off to hide it on this phone only. It still syncs, and its reminders still ring. The default list always shows, as new tasks go there.</string>
-    <string name="lists_hide_help_phone">Switch a list off to hide it. Its reminders still ring. The default list always shows, as new tasks go there.</string>
-    <string name="list_hidden">Hidden, reminders still ring</string>
+    <string name="lists_hide_help_server">Switch a list off to hide it on this phone only. It still syncs, but its reminders don\'t ring; the ones it missed ring when you show it again. The default list always shows, as new tasks go there.</string>
+    <string name="lists_hide_help_phone">Switch a list off to hide it. Its reminders don\'t ring; the ones it missed ring when you show it again. The default list always shows, as new tasks go there.</string>
+    <string name="list_hidden">Hidden, no reminders</string>
     <string name="show_list">Show %1$s</string>
     <string name="default_list_stays">The default list can\'t be hidden, as new tasks go there. Make another list the default first (⋮).</string>
     <string name="all_lists_hidden">All lists are hidden</string>

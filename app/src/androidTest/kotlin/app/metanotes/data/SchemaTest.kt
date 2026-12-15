@@ -111,8 +111,10 @@ class SchemaTest {
                    VALUES (1, 1, 'u', 'BEGIN:VCALENDAR', 'DIRTY', 'Task', '', 0, 0, '', 0, 0, 0, 1, 2, 0, 5)""",
             )
         }
-        helper.runMigrationsAndValidate("schema-test-6.db", 6, true).use { db ->
-            db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden FROM task_lists ORDER BY id").use { c ->
+        // 7 adds "ring what was missed", also 0 for every list.
+        helper.runMigrationsAndValidate("schema-test-6.db", 6, true).close()
+        helper.runMigrationsAndValidate("schema-test-6.db", 7, true).use { db ->
+            db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden + ringMissed FROM task_lists ORDER BY id").use { c ->
                 org.junit.Assert.assertEquals(2, c.count)
                 org.junit.Assert.assertTrue(c.moveToFirst())
                 org.junit.Assert.assertEquals(listOf("/a/", "Home", "#2E7D32", "3", "tok", "Sam", "0"), (0..6).map { c.getString(it) })

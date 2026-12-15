@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -76,17 +77,27 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
             .addAction(0, context.getString(R.string.reminder_later), activity(task.id, MainActivity.EXTRA_LATER_TASK, 1))
             .build()
         try {
+            leaving.remove(task.id)
             manager.notify(TAG, id, n)
         } catch (_: SecurityException) {
             // Notifications were switched off a moment ago.
         }
     }
 
-    fun cancel(taskId: Long) = manager.cancel(TAG, notificationId(taskId))
+    /** Just cancelled, with when (since the phone started): Android takes a moment, and still lists them meanwhile. */
+    private val leaving = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+    fun cancel(taskId: Long) {
+        leaving[taskId] = SystemClock.elapsedRealtime()
+        manager.cancel(TAG, notificationId(taskId))
+    }
 
     /** The tasks whose notification is showing. */
-    fun showing(): List<Long> = context.getSystemService(NotificationManager::class.java).activeNotifications
-        .filter { it.tag == TAG }.map { it.notification.extras.getLong(EXTRA_TASK, -1L) }.filter { it >= 0 }
+    fun showing(): List<Long> {
+        leaving.values.removeIf { it < SystemClock.elapsedRealtime() - 2_000 }
+        return context.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.tag == TAG }.map { it.notification.extras.getLong(EXTRA_TASK, -1L) }.filter { it >= 0 && !leaving.containsKey(it) }
+    }
 
     /** Whether the notification showing for this task has the Done that asks; null when none is showing. */
     fun doneAsks(taskId: Long): Boolean? = context.getSystemService(NotificationManager::class.java).activeNotifications

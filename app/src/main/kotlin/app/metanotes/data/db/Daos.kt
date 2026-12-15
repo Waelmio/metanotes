@@ -405,11 +405,19 @@ interface TaskListDao {
     @Transaction
     suspend fun update(list: TaskListEntity) {
         val now = get(list.id) ?: return
-        updateAll(list.copy(hidden = now.hidden))
+        updateAll(list.copy(hidden = now.hidden, ringMissed = now.ringMissed))
     }
 
-    @Query("UPDATE task_lists SET hidden = :hidden WHERE id = :id")
+    /** Hides a list, or shows it again (then the reminders it missed ring). */
+    @Query("UPDATE task_lists SET hidden = :hidden, ringMissed = NOT :hidden WHERE id = :id AND hidden != :hidden")
     suspend fun setHidden(id: Long, hidden: Boolean)
+
+    /** Lists shown again whose missed reminders haven't rung yet. */
+    @Query("SELECT id FROM task_lists WHERE ringMissed = 1 AND hidden = 0")
+    suspend fun toRingMissed(): List<Long>
+
+    @Query("UPDATE task_lists SET ringMissed = 0 WHERE id IN (:ids) AND hidden = 0")
+    suspend fun missedRung(ids: List<Long>)
 
     /** Removes the list and its tasks. */
     @Query("DELETE FROM task_lists WHERE id = :id")
@@ -527,12 +535,14 @@ interface TaskDao {
     )
     fun search(accountId: Long, query: String, limit: Int): Flow<List<TaskSearchRow>>
 
-    /** Open tasks with reminders the phone rings, for setting the next alarm. */
-    @Query("SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)")
+    /** Open tasks with reminders the phone rings (none in hidden lists), for setting the next alarm. */
+    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)
+        AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)""")
     suspend fun withAlarms(): List<TaskEntity>
 
     /** The same, followed: the reminders are planned again whenever one of these tasks changes. */
-    @Query("SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)")
+    @Query("""SELECT * FROM tasks WHERE state != 'DELETED' AND done = 0 AND (hasAlarms = 1 OR snoozedUntil IS NOT NULL)
+        AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)""")
     fun observeWithAlarms(): Flow<List<TaskEntity>>
 
     /** This phone's own reminder state (never sent): done with up to [handledUntil], ring again at [snoozedUntil]. */

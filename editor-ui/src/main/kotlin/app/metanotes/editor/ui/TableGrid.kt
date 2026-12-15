@@ -364,10 +364,16 @@ internal class CellEditText(
         return a to b
     }
 
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (ready && !applying && hasFocus()) c.onCellSelection()
+    }
+
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
         if (!ready) return
         c.onCellFocus(index, row, col, focused)
+        c.onCellSelection()
         // Leaving the cell drops spaces typed at its ends and hides its markers again; entering shows them.
         if (focused) restyleCell() else syncFromNote()
     }

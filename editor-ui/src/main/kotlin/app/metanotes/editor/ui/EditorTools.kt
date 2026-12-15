@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,8 @@ private val DEFAULT_PANEL_HEIGHT = 270.dp
  * Italic, Bulleted list, Checklist, and › for more). › opens the formatting panel in the keyboard's place (H1,
  * H2, H3, Strike, Link, Code, Quote, 1. List, Indent, Outdent, Divider, Table); the keyboard button, a tap in
  * the text or Back closes it again.
+ *
+ * The button of a style that applies at the cursor, or to the whole selection, is lit ([EditorState.activeFormats]).
  *
  * Each button is one change to the note's text and one undo step ([EditorState.applyFormat]). Nothing shows for a
  * read-only note, or while no text box of the editor has the cursor and the keyboard is closed.
@@ -111,6 +115,7 @@ fun EditorTools(
 
     @Suppress("UNUSED_VARIABLE") val rev = state.revision
     val colors = settings.colors
+    val active = state.activeFormats
     Column(modifier.fillMaxWidth()) {
         EditorTableBar(state, settings = settings)
         if (!editing || !(imeVisible || panelOpen)) return@Column
@@ -126,7 +131,7 @@ fun EditorTools(
                 ToolButton(Icons.undo, stringResource(R.string.editor_undo), state.canUndo, colors) { state.undo() }
                 ToolButton(Icons.redo, stringResource(R.string.editor_redo), state.canRedo, colors) { state.redo() }
                 for ((command, icon, label) in barCommands) {
-                    ToolButton(icon, stringResource(label), state.canFormat(command), colors) {
+                    ToolButton(icon, stringResource(label), state.canFormat(command), colors, lit = command in active) {
                         state.applyFormat(command, showKeyboard = true)
                     }
                 }
@@ -182,19 +187,37 @@ private val panelCommands: List<Pair<FormatCommand?, Int>> = listOf(
 )
 
 @Composable
-private fun ToolButton(icon: ImageVector, label: String, enabled: Boolean, colors: EditorColors, onClick: () -> Unit) {
+private fun ToolButton(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    colors: EditorColors,
+    /** Whether the button's style applies at the cursor; null for a button that isn't a style (Undo). */
+    lit: Boolean? = null,
+    onClick: () -> Unit,
+) {
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier.size(44.dp).then(if (lit == null) Modifier else Modifier.semantics { selected = lit }),
         colors = IconButtonDefaults.iconButtonColors(
-            contentColor = Color(colors.text),
+            containerColor = if (lit == true) litBackground(colors) else Color.Transparent,
+            contentColor = Color(if (lit == true) colors.accent else colors.text),
             disabledContentColor = Color(colors.muted).copy(alpha = 0.45f),
         ),
     ) {
         Icon(icon, label, Modifier.size(22.dp))
     }
 }
+
+/** Behind the button of a style that applies at the cursor. */
+private fun litBackground(colors: EditorColors) = Color(colors.accent).copy(alpha = 0.16f).compositeOver(Color(colors.tableBackground))
+
+/** The panel's commands that are styles (Indent, Divider and the others only do something). */
+private val styleCommands = setOf(
+    FormatCommand.HEADING1, FormatCommand.HEADING2, FormatCommand.HEADING3, FormatCommand.STRIKETHROUGH,
+    FormatCommand.LINK, FormatCommand.CODE, FormatCommand.QUOTE, FormatCommand.NUMBERED_LIST,
+)
 
 /** The panel in the keyboard's place: 12 or 13 buttons in a 4-column grid and a line about Full text mode. */
 @Composable
@@ -219,21 +242,25 @@ private fun FormatPanel(
                     for ((command, label) in row) {
                         val enabled = if (command == null) state.canInsertImage() else state.canFormat(command)
                         val text = stringResource(label)
+                        val lit = command != null && command in state.activeFormats
                         Box(
                             Modifier
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(colors.tableBackground))
+                                .background(if (lit) litBackground(colors) else Color(colors.tableBackground))
                                 .clickable(enabled = enabled) { if (command == null) onImage?.invoke() else onCommand(command) }
-                                .semantics { role = Role.Button },
+                                .semantics {
+                                    role = Role.Button
+                                    if (command in styleCommands) selected = lit
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (enabled) Color(colors.text) else Color(colors.muted).copy(alpha = 0.45f),
+                                color = if (!enabled) Color(colors.muted).copy(alpha = 0.45f) else Color(if (lit) colors.accent else colors.text),
                                 maxLines = 1,
                             )
                         }

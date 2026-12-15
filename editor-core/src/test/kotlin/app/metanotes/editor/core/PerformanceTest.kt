@@ -16,6 +16,21 @@ class PerformanceTest {
         assertTrue(median < 16.0, "median $median ms")
     }
 
+    /** The lit buttons are worked out after every keystroke and cursor move: that must not be felt in a long note. */
+    @Test
+    fun activeStylesIn5000LineNoteUnder1ms() {
+        val a = MarkdownAnalyzer.analyze(SampleNotes.large(5000))
+        val places = (0 until 2000).map { it * (a.text.length / 2000) }
+        repeat(5) { places.forEach { Formatting.active(a, it, it) } }
+        val t0 = System.nanoTime()
+        places.forEach { Formatting.active(a, it, it) }
+        val ms = (System.nanoTime() - t0) / 1e6 / places.size
+        val t1 = System.nanoTime()
+        Formatting.active(a, 0, a.text.length)
+        println("active styles (5000 lines): %.3f ms at a cursor, %.2f ms for the whole note selected".format(ms, (System.nanoTime() - t1) / 1e6))
+        assertTrue(ms < 1.0, "$ms ms")
+    }
+
     @Test
     fun largeNoteIsWellFormed() {
         val a = MarkdownAnalyzer.analyze(SampleNotes.large(5000))

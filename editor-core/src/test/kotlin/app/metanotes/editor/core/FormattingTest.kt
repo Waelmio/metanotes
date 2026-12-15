@@ -47,6 +47,22 @@ class FormattingTest {
 
     private val table = "| a | b |\n|---|---|\n"
 
+    @Test
+    fun anUnderlinedHeadingLosesItsUnderline() {
+        check("Ti‸tle\n===\ntext", FormatCommand.HEADING1, "Ti‸tle\ntext")
+        check("Ti‸tle\n---\ntext", FormatCommand.HEADING3, "### Ti‸tle\ntext")
+        check("Ti‸tle\n===", FormatCommand.HEADING, "## Ti‸tle")
+    }
+
+    @Test
+    fun anEmptyPairComesOffAgain() {
+        check("a **‸** b", FormatCommand.BOLD, "a ‸ b")
+        check("a **‸** b", FormatCommand.ITALIC, "a ***‸*** b")
+        check("a ***‸*** b", FormatCommand.BOLD, "a *‸* b")
+        check("a `‸` b", FormatCommand.CODE, "a ‸ b")
+        check("> ‸", FormatCommand.QUOTE, "‸")
+    }
+
     // ---- bold, italic, strikethrough, code ----
 
     @Test

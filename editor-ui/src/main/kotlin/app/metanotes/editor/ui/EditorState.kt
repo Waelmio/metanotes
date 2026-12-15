@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -525,6 +526,7 @@ class EditorState(initialText: String) {
         tableFocus = null
         val global = block.start + localEnd.coerceIn(0, block.end - block.start)
         lastSelection = block.start + localStart.coerceIn(0, block.end - block.start) to global
+        cursorMoves++
         if (global != lastEditEnd) doc.breakUndoStep()
         if (global != cursor) selectedTable = -1
         cursor = global
@@ -624,6 +626,20 @@ class EditorState(initialText: String) {
         if (readOnly) return false
         if (!fullText && tableFocus != null) return command.worksInTableCell
         return true
+    }
+
+    /** Goes up when the cursor or selection moves, so [activeFormats] is worked out again. */
+    private var cursorMoves by mutableLongStateOf(0L)
+
+    internal fun onCellSelection() {
+        cursorMoves++
+    }
+
+    /** The commands whose style applies at the cursor or to the whole selection: their buttons are lit. */
+    internal val activeFormats: Set<FormatCommand> by derivedStateOf {
+        revision
+        cursorMoves
+        currentSelection()?.let { (s, e) -> Formatting.active(doc.analysis, s, e) } ?: emptySet()
     }
 
     /** The selection in note offsets, from the text box that has the focus. */

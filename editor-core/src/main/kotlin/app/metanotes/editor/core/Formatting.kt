@@ -1,5 +1,7 @@
 package app.metanotes.editor.core
 
+import java.util.EnumSet
+
 /** The formatting bar's and panel's buttons. Each one is a small change to the note's raw text. */
 enum class FormatCommand {
     BOLD, ITALIC, STRIKETHROUGH, CODE, LINK,
@@ -98,6 +100,91 @@ object Formatting {
         return ops.result(cursor, cursor)
     }
 
+    /**
+     * The styles at the cursor, or that the whole selection has: the commands whose button is lit. A button is lit
+     * when pressing it would take its style off; [FormatCommand.HEADING] is lit in any heading. One quick pass over
+     * the analysis (nothing is analysed again), as it runs after every keystroke and cursor move.
+     */
+    fun active(a: Analysis, start: Int, end: Int): Set<FormatCommand> {
+        val t = a.text
+        val s = minOf(start, end).coerceIn(0, t.length)
+        val e = maxOf(start, end).coerceIn(0, t.length)
+        val out = EnumSet.noneOf(FormatCommand::class.java)
+        val from = a.lineIndex.lineStart(a.lineIndex.lineOf(s))
+        val to = a.lineIndex.lineEnd(a.lineIndex.lineOf(e))
+        val near = a.styles.filter { it.start <= to && it.end >= from }
+
+        // Bold, italic, strikethrough, code.
+        val parts = if (s == e) null else segments(a, s, e)
+        val cursor = if (s == e) container(a, s)?.let { s.coerceIn(it.first, it.last) } else null
+        for (command in inlineCommands) {
+            val ranges = near.filter { it.kind == styleKind(command) && it.end - it.start >= 2 * delimiterLength(t, it) }
+            if (ranges.isEmpty()) continue
+            val on = if (parts != null) parts.isNotEmpty() && parts.all { p -> ranges.any { it.start <= p.first && p.last <= it.end } }
+            else cursor != null && ranges.any { it.start < cursor && cursor < it.end }
+            if (on) out.add(command)
+        }
+        if (cursor != null) out.addAll(emptyPair(a, cursor).keys)
+        if (linkAt(a, s, e) != null) out.add(FormatCommand.LINK)
+
+        // Whole lines. Symbols inside a code block are just text.
+        val lines = targets(a, s, e)
+        val code = near.filter { it.kind == StyleKind.CODE_BLOCK }
+        if (lines.isEmpty() || lines.any { p -> code.any { it.start <= p.lineEnd && it.end > p.lineStart } }) return out
+        when (lines.first().kind().takeIf { k -> lines.all { it.kind() == k } }) {
+            LineKind.BULLET -> out.add(FormatCommand.BULLET_LIST)
+            LineKind.NUMBERED -> out.add(FormatCommand.NUMBERED_LIST)
+            LineKind.TASK -> out.add(FormatCommand.CHECKLIST)
+            else -> Unit
+        }
+        val underlined = underlinedHeadings(a, near)
+        fun level(p: LinePrefix) = underlined[a.lineIndex.lineOf(p.lineStart)] ?: p.headingLevel
+        if (lines.all { level(it) > 0 }) {
+            out.add(FormatCommand.HEADING)
+            val first = level(lines.first())
+            if (first <= 3 && lines.all { level(it) == first }) {
+                out.add(listOf(FormatCommand.HEADING1, FormatCommand.HEADING2, FormatCommand.HEADING3)[first - 1])
+            }
+        }
+        if (lines.all { it.quoted }) out.add(FormatCommand.QUOTE)
+        return out
+    }
+
+    private val inlineCommands = listOf(FormatCommand.BOLD, FormatCommand.ITALIC, FormatCommand.STRIKETHROUGH, FormatCommand.CODE)
+
+    /** The lines that are a heading because of a line of `===` or `---` under them, with their level (1 or 2). */
+    private fun underlinedHeadings(a: Analysis, styles: List<StyleRange>): Map<Int, Int> = buildMap {
+        for (r in styles) {
+            if (r.kind > StyleKind.HEADING2) continue
+            val line = a.lineIndex.lineOf(r.start)
+            if (prefixOf(a, line).headingLevel == 0) put(line, r.kind.ordinal + 1)
+        }
+    }
+
+    /**
+     * The empty pair of symbols around [p] (`**‸**`, as the Bold button puts in before you type), with the length of
+     * each side. The analysis knows no style there, as there is no text in it yet.
+     */
+    private fun emptyPair(a: Analysis, p: Int): Map<FormatCommand, Int> {
+        val t = a.text
+        val c = t.getOrNull(p) ?: return emptyMap()
+        if (p == 0 || t[p - 1] != c || (c != '*' && c != '~' && c != '`')) return emptyMap()
+        var before = 0
+        while (p - before > 0 && t[p - before - 1] == c) before++
+        var after = 0
+        while (p + after < t.length && t[p + after] == c) after++
+        // Inside the symbols of a style that does have text.
+        if (before != after || a.styles.any { it.start < p && p < it.end && inlineCommands.any { k -> styleKind(k) == it.kind } }) return emptyMap()
+        return when {
+            c == '`' -> mapOf(FormatCommand.CODE to before)
+            c == '~' -> if (before == 2) mapOf(FormatCommand.STRIKETHROUGH to 2) else emptyMap()
+            before == 1 -> mapOf(FormatCommand.ITALIC to 1)
+            before == 2 -> mapOf(FormatCommand.BOLD to 2)
+            before == 3 -> mapOf(FormatCommand.BOLD to 2, FormatCommand.ITALIC to 1)
+            else -> emptyMap()
+        }
+    }
+
     /** Applies [command] to [text] (analysed from scratch). For tests and simple callers. */
     fun apply(text: String, command: FormatCommand, start: Int, end: Int = start): FormatResult? =
         apply(MarkdownAnalyzer.analyze(text), command, start, end)
@@ -132,6 +219,11 @@ object Formatting {
                 unwrap(inside)
                 val q = ops.map(p)
                 return ops.result(q, q)
+            }
+            emptyPair(a, p)[command]?.let { n ->
+                ops.replace(p - n, p, "")
+                ops.replace(p, p + n, "")
+                return ops.result(p - n, p - n)
             }
             val (ws, we) = wordAt(t, p, box.first, box.last)
             if (we > ws) {
@@ -279,11 +371,27 @@ object Formatting {
 
     private class LinkAt(val start: Int, val end: Int, val open: MarkerRange, val close: MarkerRange)
 
-    private fun links(a: Analysis): List<LinkAt> {
+    /** The link around the cursor or the whole selection, or null. */
+    private fun linkAt(a: Analysis, s: Int, e: Int): LinkAt? =
+        links(a, s, e).firstOrNull { if (s == e) it.start < s && s < it.end else it.start <= s && e <= it.end }
+
+    /** The links on the lines from [s] to [e] (and the lines a link there goes on over). */
+    private fun links(a: Analysis, s: Int, e: Int): List<LinkAt> {
         val t = a.text
+        val lines = a.lineIndex
+        var first = lines.lineOf(s)
+        var last = lines.lineOf(e)
+        val from = lines.lineStart(first)
+        val to = lines.lineEnd(last)
+        val texts = a.styles.filter { it.kind == StyleKind.LINK && it.start <= to && it.end >= from }
+        for (r in texts) {
+            first = minOf(first, lines.lineOf(r.start))
+            last = maxOf(last, lines.lineOf(r.end))
+        }
+        val markers = a.markers.filter { it.line in first..last }
         val byEnd = HashMap<Int, MarkerRange>()
         val byStart = HashMap<Int, MarkerRange>()
-        for (m in a.markers) {
+        for (m in markers) {
             byEnd[m.end] = m
             byStart[m.start] = m
         }
@@ -295,16 +403,16 @@ object Formatting {
             val ok = (o == "[" && c.startsWith("](")) || (o == "<" && c == ">")
             if (ok && out.none { it.start == open.start }) out.add(LinkAt(open.start, close.end, open, close))
         }
-        for (r in a.styles) if (r.kind == StyleKind.LINK) add(byEnd[r.start], byStart[r.end])
+        for (r in texts) add(byEnd[r.start], byStart[r.end])
         // A link with no text has no LINK style: "[" right before "](address)".
-        for (m in a.markers) if (t.regionMatches(m.start, "[", 0, 1) && m.end == m.start + 1) add(m, byStart[m.end])
+        for (m in markers) if (t.regionMatches(m.start, "[", 0, 1) && m.end == m.start + 1) add(m, byStart[m.end])
         return out
     }
 
     private fun link(a: Analysis, s: Int, e: Int): FormatResult? {
         val t = a.text
         val ops = Ops(t)
-        val existing = links(a).firstOrNull { if (s == e) it.start < s && s < it.end else it.start <= s && e <= it.end }
+        val existing = linkAt(a, s, e)
         if (existing != null) {
             ops.replace(existing.open.start, existing.open.end, "")
             ops.replace(existing.close.start, existing.close.end, "")
@@ -373,22 +481,43 @@ object Formatting {
     private fun heading(a: Analysis, s: Int, e: Int, level: Int): FormatResult? {
         val lines = targets(a, s, e)
         if (lines.isEmpty()) return null
-        val current = lines.first().headingLevel
+        val from = lines.first().lineStart
+        val to = lines.last().lineEnd
+        val underlined = underlinedHeadings(a, a.styles.filter { it.start <= to && it.end >= from })
+        fun lineOf(p: LinePrefix) = a.lineIndex.lineOf(p.lineStart)
+        val current = underlined[lineOf(lines.first())] ?: lines.first().headingLevel
         val target = when {
             level == 0 -> if (current in 0..2) current + 1 else 0
             current == level -> 0
             else -> level
         }
         val ops = Ops(a.text)
+        val underlines = HashSet<Int>()
         for (p in lines) {
+            val level = underlined[lineOf(p)]
+            if (level != null && level != target) underlineBelow(a, lineOf(p))?.let { u ->
+                if (underlines.add(u)) ops.replace(a.lineIndex.lineEnd(u - 1), a.lineIndex.lineEnd(u), "")
+            }
             when {
-                p.headingLevel == target -> Unit
-                target == 0 -> ops.replace(p.headingStart, p.headingEnd, "")
+                (level ?: p.headingLevel) == target -> Unit
+                target == 0 -> if (level == null) ops.replace(p.headingStart, p.headingEnd, "")
                 p.headingLevel > 0 -> ops.replace(p.headingStart, p.headingStart + p.headingLevel, "#".repeat(target))
                 else -> ops.insert(p.headingStart, "#".repeat(target) + " ", opening = true)
             }
         }
         return ops.result(ops.map(s), ops.map(e))
+    }
+
+    /** The line of `===` or `---` that makes [line] a heading. */
+    private fun underlineBelow(a: Analysis, line: Int): Int? {
+        for (l in line + 1 until a.lineIndex.lineCount) {
+            val from = a.lineIndex.lineStart(l)
+            val to = a.lineIndex.lineEnd(l)
+            val onLine = a.styles.filter { it.start in from..to && it.end <= to }
+            if (onLine.any { it.kind == StyleKind.SYNTAX }) return l
+            if (onLine.none { it.kind <= StyleKind.HEADING2 }) return null
+        }
+        return null
     }
 
     private fun list(a: Analysis, s: Int, e: Int, kind: LineKind): FormatResult? {
@@ -443,7 +572,7 @@ object Formatting {
         val prefixes = lines.map { prefixOf(a, it) }
         val filled = prefixes.filter { !it.blankText }
         val ops = Ops(a.text)
-        if (filled.isNotEmpty() && filled.all { it.quoted }) {
+        if (filled.ifEmpty { prefixes }.all { it.quoted }) {
             for (p in prefixes) if (p.quoted) ops.replace(p.quoteStart, p.firstQuoteEnd, "")
             return ops.result(ops.map(s), ops.map(e))
         }

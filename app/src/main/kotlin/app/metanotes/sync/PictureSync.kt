@@ -20,7 +20,7 @@ import app.metanotes.pictures.UploadProgress
  *   a server id and as long as the note's text still shows it. If the server names it differently from the link
  *   in the text (a note that had no server id yet, or an older Notes app's own names), the note is marked to be
  *   sent again: the link is corrected in the text that is sent ([corrections]), and only then on the phone.
- * - **Clean-up**, once a day: a picture no note of the account has shown for 30 days (counted only while its
+ * - **Clean-up**, once a day: a picture no note of the account has shown for 14 days (counted only while its
  *   note is in step with the server) is deleted, on the server too if this phone sent it.
  */
 internal class PictureSync(
@@ -137,7 +137,7 @@ internal class PictureSync(
 
     companion object {
         /** A picture no note shows for this long is deleted (Nextcloud's trash bin then keeps it about 30 days more). */
-        const val UNUSED_FOR = 30L * 24 * 60 * 60 * 1000
+        const val UNUSED_FOR = 14L * 24 * 60 * 60 * 1000
 
         /** The clean-up runs at most this often. */
         const val CLEAN_UP_EVERY = 24L * 60 * 60 * 1000

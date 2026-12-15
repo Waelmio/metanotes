@@ -301,7 +301,7 @@ class PictureSyncTest {
     }
 
     @Test
-    fun picturesNoNoteShowsAreDeletedAfter30Days() = runTest {
+    fun picturesNoNoteShowsAreDeletedAfter14Days() = runTest {
         server.put(1, "Shelf", 100)
         server.put(2, "![](.attachments.2/web.png)", 100)
         server.files[2L to ".attachments.2/web.png"] = picture()
@@ -320,7 +320,7 @@ class PictureSyncTest {
         sync.sync()
         time += days(1)
         sync.sync() // noted as unused from now
-        time += days(29)
+        time += days(13)
         sync.sync()
         assertEquals("not yet", 2, db.attachments().all(accountId).size)
         time += days(2)

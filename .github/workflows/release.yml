@@ -1,7 +1,7 @@
 # When a release is published on GitHub: tests the app, builds it signed, and adds the APK to that release.
 # The release's tag is the version: v1.2.3 (or v1.2). Each version must be higher than the one before, or phones
 # refuse the update.
-# Needs two repository secrets, made once with `.\run signing-key`: SIGNING_KEY and SIGNING_PASSWORD.
+# Needs two repository secrets, made once with `run signing-key`: SIGNING_KEY and SIGNING_PASSWORD.
 name: Release
 
 on:
@@ -45,7 +45,7 @@ jobs:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
-            echo "::error::The secrets SIGNING_KEY and SIGNING_PASSWORD are missing (make them with: .\\run signing-key)."
+            echo "::error::The secrets SIGNING_KEY and SIGNING_PASSWORD are missing (make them with: run signing-key)."
             exit 1
           fi
           export SIGNING_KEY_FILE="$RUNNER_TEMP/release.p12"

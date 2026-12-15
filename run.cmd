@@ -1,6 +1,14 @@
 @echo off
-rem .\run emulator      build the app and open it on the virtual phone (starts it if needed)
-rem .\run phone         build the app, install it on the phone connected by USB, and open it
-rem .\run signing-key   make the key that signs releases (once; see tools\run.ps1)
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\run.ps1" %*
+rem .\run emulator | phone | signing-key   (what each does: tools\Run.java)
+setlocal
+rem Android Studio's own Java first: an older one may come first on the PATH.
+set "JAVA=%ProgramFiles%\Android\Android Studio\jbr\bin\java.exe"
+if not exist "%JAVA%" if defined JAVA_HOME set "JAVA=%JAVA_HOME%\bin\java.exe"
+if not exist "%JAVA%" set "JAVA=java"
+"%JAVA%" --version >nul 2>&1
+if errorlevel 1 (
+    echo Java 21 or later was not found. Install Android Studio, or set JAVA_HOME.
+    exit /b 1
+)
+"%JAVA%" "%~dp0tools\Run.java" "%~dp0." %*
 exit /b %ERRORLEVEL%

@@ -30,6 +30,8 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
             "GET" -> get(path)
             "PUT" -> put(path, request, body)
             "DELETE" -> delete(path, request)
+            "MKCALENDAR" -> mkcalendar(path, body)
+            "PROPPATCH" -> proppatch(path, body)
             "OPTIONS" -> MockResponse.Builder().code(200).addHeader("DAV", "1, 3, access-control, calendar-access, extended-mkcol").build()
             else -> text(405, "Method not allowed")
         }
@@ -91,6 +93,8 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
         "cal:supported-calendar-component-set" to l.components.joinToString("") { "<cal:comp name=\"$it\"/>" },
         "cs:getctag" to l.syncToken,
         "d:sync-token" to l.syncToken,
+        "oc:owner-principal" to "principals/users/${l.owner ?: user}",
+        "nc:owner-displayname" to esc(l.ownerName ?: user),
         "d:current-user-privilege-set" to (if (l.readOnly) "<d:privilege><d:read/></d:privilege>"
             else "<d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege><d:privilege><d:write-content/></d:privilege><d:privilege><d:write-properties/></d:privilege><d:privilege><d:bind/></d:privilege><d:privilege><d:unbind/></d:privilege>"),
     )
@@ -174,7 +178,11 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
 
     private fun delete(path: String, request: RecordedRequest): MockResponse {
         val (listId, name) = split(path) ?: return text(404, "Not found")
-        if (name == null) return text(403, "Deleting a whole list is not possible here")
+        if (name == null) return when (tasks.deleteList(listId)) {
+            FakeTasksStore.ListOutcome.Done -> MockResponse.Builder().code(204).build()
+            FakeTasksStore.ListOutcome.NotFound -> text(404, "Not found")
+            else -> davError(403, "need-privileges")
+        }
         val ifMatch = request.headers["If-Match"]?.trim()?.removePrefix("W/")?.trim('"')
         return when (tasks.delete(listId, name, ifMatch)) {
             FakeTasksStore.DeleteOutcome.Deleted -> MockResponse.Builder().code(204).build()
@@ -183,6 +191,58 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
             FakeTasksStore.DeleteOutcome.Forbidden -> davError(403, "need-privileges")
         }
     }
+
+    // ---- lists: MKCALENDAR / PROPPATCH ----
+
+    private fun mkcalendar(path: String, body: String): MockResponse {
+        val (listId, name) = split(path) ?: return text(403, "Not under the calendar home")
+        if (name != null) return text(405, "Not a collection address")
+        val doc = if (body.isBlank()) null else parse(body) ?: return text(400, "Bad XML")
+        val values = doc?.let { setValues(it) } ?: emptyMap()
+        val comps = doc?.getElementsByTagNameNS(CAL, "comp")?.let { n -> (0 until n.length).map { (n.item(it) as Element).getAttribute("name") }.toSet() }
+            ?.ifEmpty { null } ?: setOf("VEVENT", "VTODO")
+        val displayName = values[DAV to "displayname"] ?: listId
+        return when (tasks.createList(listId, displayName, values[APPLE to "calendar-color"]?.let(::sixDigits), values[APPLE to "calendar-order"]?.trim()?.toDoubleOrNull()?.toInt(), comps)) {
+            FakeTasksStore.ListOutcome.Done -> MockResponse.Builder().code(201).build()
+            // Like sabre/dav: the address is taken.
+            else -> text(405, "The resource you tried to create already exists")
+        }
+    }
+
+    private fun proppatch(path: String, body: String): MockResponse {
+        val (listId, name) = split(path) ?: return text(404, "Not found")
+        if (name != null) return text(403, "Only lists here")
+        val doc = parse(body) ?: return text(400, "Bad XML")
+        val values = setValues(doc)
+        val outcome = tasks.updateList(
+            listId,
+            values[DAV to "displayname"],
+            values[APPLE to "calendar-color"]?.let(::sixDigits),
+            values[APPLE to "calendar-order"]?.trim()?.toDoubleOrNull()?.toInt(),
+        )
+        if (outcome == FakeTasksStore.ListOutcome.NotFound) return text(404, "Not found")
+        val status = if (outcome == FakeTasksStore.ListOutcome.Done) "HTTP/1.1 200 OK" else "HTTP/1.1 403 Forbidden"
+        val props = values.keys.joinToString("") { (ns, n) -> PREFIXES[ns]?.let { "<$it:$n/>" } ?: "<x:$n xmlns:x=\"${esc(ns)}\"/>" }
+        return multistatus("<d:response><d:href>${esc(path)}</d:href><d:propstat><d:prop>$props</d:prop><d:status>$status</d:status></d:propstat></d:response>")
+    }
+
+    /** The (namespace, name) → text of every property inside `<d:set><d:prop>`. */
+    private fun setValues(doc: Element): Map<Pair<String, String>, String> {
+        val out = LinkedHashMap<Pair<String, String>, String>()
+        val sets = doc.getElementsByTagNameNS(DAV, "set")
+        for (i in 0 until sets.length) {
+            val prop = (sets.item(i) as Element).getElementsByTagNameNS(DAV, "prop").item(0) as? Element ?: continue
+            val kids = prop.childNodes
+            for (k in 0 until kids.length) {
+                val e = kids.item(k) as? Element ?: continue
+                out[(e.namespaceURI ?: "") to e.localName] = e.textContent
+            }
+        }
+        return out
+    }
+
+    /** `#RRGGBBAA` (Apple's form) → `#RRGGBB`. */
+    private fun sixDigits(c: String) = c.trim().let { if (it.length == 9 && it.startsWith("#")) it.take(7) else it }
 
     // ---- XML ----
 
@@ -240,7 +300,7 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
     }
 
     private fun multistatus(inner: String) = MockResponse.Builder().code(207).addHeader("Content-Type", XML)
-        .body("<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\" xmlns:cal=\"$CAL\" xmlns:cs=\"$CS\" xmlns:x1=\"$APPLE\">$inner</d:multistatus>")
+        .body("<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\" xmlns:cal=\"$CAL\" xmlns:cs=\"$CS\" xmlns:x1=\"$APPLE\" xmlns:oc=\"$OC\" xmlns:nc=\"$NC\">$inner</d:multistatus>")
         .build()
 
     private fun davError(code: Int, condition: String) = MockResponse.Builder().code(code).addHeader("Content-Type", XML)
@@ -265,12 +325,15 @@ class CalDavDispatcher(private val tasks: FakeTasksStore, private val user: Stri
         const val CAL = "urn:ietf:params:xml:ns:caldav"
         const val CS = "http://calendarserver.org/ns/"
         const val APPLE = "http://apple.com/ns/ical/"
+        const val OC = "http://owncloud.org/ns"
+        const val NC = "http://nextcloud.com/ns"
         const val XML = "application/xml; charset=utf-8"
-        private val PREFIXES = mapOf(DAV to "d", CAL to "cal", CS to "cs", APPLE to "x1")
+        private val PREFIXES = mapOf(DAV to "d", CAL to "cal", CS to "cs", APPLE to "x1", OC to "oc", NC to "nc")
         private val ALL = listOf(
             DAV to "resourcetype", DAV to "displayname", DAV to "getetag", DAV to "getcontenttype", DAV to "current-user-principal",
             CAL to "calendar-home-set", CAL to "supported-calendar-component-set", CS to "getctag", DAV to "sync-token",
             APPLE to "calendar-color", APPLE to "calendar-order", DAV to "current-user-privilege-set",
+            OC to "owner-principal", NC to "owner-displayname",
         )
     }
 }

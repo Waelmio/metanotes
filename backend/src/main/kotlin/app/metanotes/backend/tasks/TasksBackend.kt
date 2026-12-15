@@ -36,6 +36,18 @@ interface TasksBackend {
 
     /** Deletes the task at [href], but only if the server still has the version [ifMatch] (when given). */
     suspend fun delete(href: String, ifMatch: String?): TaskDeleteResult
+
+    /**
+     * Makes a new list (a calendar that takes tasks only) named [name], with [color] (`#RRGGBB`) and [order] when
+     * given. Its address is made from the name. Gives the list as [lists] would.
+     */
+    suspend fun createList(name: String, color: String?, order: Int?): RemoteTaskList
+
+    /** Changes a list's name, colour or order (only the ones given). Refused for lists the user may not change. */
+    suspend fun updateList(href: String, name: String? = null, color: String? = null, order: Int? = null)
+
+    /** Deletes a whole list with its tasks. Nextcloud keeps it in its trash bin for a while. */
+    suspend fun deleteList(href: String)
 }
 
 /** A calendar on the server. */
@@ -55,6 +67,8 @@ data class RemoteTaskList(
     val takesTasks: Boolean,
     /** Order chosen in Nextcloud (`calendar-order`), smaller first; null if not set. */
     val order: Int?,
+    /** For a calendar someone shared with the user: their name (Nextcloud's owner display name); null for the user's own. */
+    val sharedBy: String? = null,
 )
 
 data class TaskRef(val href: String, val etag: String?)

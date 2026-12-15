@@ -19,6 +19,9 @@ class FakeTaskList(
     var order: Int,
     var components: Set<String>,
     var readOnly: Boolean = false,
+    /** For a calendar shared with the user: the owner's user id and display name (Nextcloud's owner properties). */
+    var owner: String? = null,
+    var ownerName: String? = null,
 ) {
     /** File name → calendar object. */
     internal val objects = sortedMapOf<String, FakeCalObject>()
@@ -69,6 +72,44 @@ class FakeTasksStore(private val zone: ZoneId = ZoneId.systemDefault(), private 
 
     @Synchronized fun removeList(id: String) {
         lists.remove(id)
+    }
+
+    /** Lists deleted through CalDAV, kept like Nextcloud's trash bin (shown on the control page). */
+    val trash = ArrayList<FakeTaskList>()
+
+    sealed interface ListOutcome {
+        data object Done : ListOutcome
+        data object Exists : ListOutcome
+        data object NotFound : ListOutcome
+        data object Forbidden : ListOutcome
+    }
+
+    /** MKCALENDAR: a new list at [id] (its address), refused when the address is taken. */
+    @Synchronized fun createList(id: String, name: String, color: String?, order: Int?, components: Set<String>): ListOutcome {
+        if (lists.containsKey(id) || id == "inbox-schedule" || id == "trashbin") return ListOutcome.Exists
+        val l = FakeTaskList(id, name, color ?: "#0082C9", order ?: lists.size, components)
+        lists[id] = l
+        return ListOutcome.Done
+    }
+
+    /** PROPPATCH: name, colour and order; a shared list is the owner's to change. */
+    @Synchronized fun updateList(id: String, name: String?, color: String?, order: Int?): ListOutcome {
+        val l = lists[id] ?: return ListOutcome.NotFound
+        if (l.owner != null && (name != null || color != null)) return ListOutcome.Forbidden
+        if (name != null) l.name = name
+        if (color != null) l.color = color
+        if (order != null) l.order = order
+        l.token++
+        return ListOutcome.Done
+    }
+
+    /** DELETE of a whole list: into the trash, like Nextcloud. Someone else's shared list can't be deleted here. */
+    @Synchronized fun deleteList(id: String): ListOutcome {
+        val l = lists[id] ?: return ListOutcome.NotFound
+        if (l.owner != null) return ListOutcome.Forbidden
+        lists.remove(id)
+        trash += l
+        return ListOutcome.Done
     }
 
     @Synchronized fun setReadOnly(id: String, readOnly: Boolean) {
@@ -193,6 +234,7 @@ class FakeTasksStore(private val zone: ZoneId = ZoneId.systemDefault(), private 
 
     @Synchronized fun clear() {
         lists.clear()
+        trash.clear()
     }
 
     /** The mockup's lists and tasks, with dates around [today], plus fields from other apps that must stay. */
@@ -210,7 +252,7 @@ class FakeTasksStore(private val zone: ZoneId = ZoneId.systemDefault(), private 
         addList("work", "Work", "#C2410C")
         addList("groceries", "Groceries", "#2E7D32")
         addList("personal", "Personal", "#0082C9", setOf("VEVENT"))
-        addList("shared", "Club (shared, read-only)", "#8E44AD", setOf("VTODO"), readOnly = true)
+        addList("shared", "Club (shared, read-only)", "#8E44AD", setOf("VTODO"), readOnly = true).apply { owner = "sam"; ownerName = "Sam" }
 
         fun put(list: String, uid: String, vararg lines: String, extra: String = "") {
             val l = lists.getValue(list)

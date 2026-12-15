@@ -140,4 +140,49 @@ class FakeCalDavTest {
         assertFailsWith<BackendException.Unreachable> { nobody.lists() }
         nobody.close()
     }
+
+    @Test fun makesChangesAndDeletesLists() = runBlocking {
+        val made = dav.createList("Garden & Bikes, été", "#C2410C", 7)
+        assertEquals("/remote.php/dav/calendars/alex/garden-bikes-ete/", made.href)
+        assertEquals("Garden & Bikes, été", made.name)
+        assertEquals("#C2410C", made.color)
+        assertEquals(7, made.order)
+        assertTrue(made.takesTasks && made.writable)
+        assertNull(made.sharedBy)
+        // Only tasks go in: the server knows it as a task list.
+        assertEquals(setOf("VTODO"), tasks.list("garden-bikes-ete")!!.components)
+        // The same name again gets another address.
+        val twin = dav.createList("Garden & Bikes, été", null, null)
+        assertEquals("/remote.php/dav/calendars/alex/garden-bikes-ete-2/", twin.href)
+        // A task goes in, then rename, recolour, reorder: only what is given changes.
+        assertIs<CreateResult.Created>(dav.create(made.href, "t.ics", FakeIcs.calendar(FakeIcs.todo("t", "SUMMARY:Rake"))))
+        dav.updateList(made.href, name = "Garden")
+        dav.updateList(made.href, color = "#2E7D32", order = 2)
+        val now = dav.lists().single { it.href == made.href }
+        assertEquals("Garden", now.name)
+        assertEquals("#2E7D32", now.color)
+        assertEquals(2, now.order)
+        // Delete: gone from the lists, kept in the trash like Nextcloud's.
+        dav.deleteList(made.href)
+        assertTrue(dav.lists().none { it.href == made.href })
+        assertEquals("Garden", tasks.trash.single().name)
+        assertEquals(1, tasks.trash.single().objects.size)
+        assertFailsWith<BackendException.NotFound> { dav.deleteList(made.href) }
+    }
+
+    @Test fun sharedListsSayWhoseTheyAre() = runBlocking {
+        val club = dav.lists().single { it.name.startsWith("Club") }
+        assertEquals("Sam", club.sharedBy)
+        assertNull(dav.lists().single { it.name == "Home" }.sharedBy)
+        // Sam's list: its name is Sam's to change, and it can't be deleted from here.
+        assertFailsWith<BackendException.NotWritable> { dav.updateList(club.href, name = "Mine now") }
+        assertFailsWith<BackendException.NotWritable> { dav.deleteList(club.href) }
+        assertEquals("Club (shared, read-only)", tasks.list("shared")!!.name)
+    }
+
+    @Test fun slugsFromNames() {
+        assertEquals("work", CalDavTasks.slug("Work"))
+        assertEquals("ete-a-la-plage", CalDavTasks.slug("  Été à la plage!! "))
+        assertEquals("list", CalDavTasks.slug("😀"))
+    }
 }

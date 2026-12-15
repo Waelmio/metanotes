@@ -262,4 +262,9 @@
     <string name="move_not_possible">This task can’t be moved: one of the two lists is read-only or was removed.</string>
     <string name="move_in_conflict">This task or a subtask has two versions. Choose one first, then move it.</string>
     <string name="move_already_there">That list already has this task.</string>
+
+    <!-- My order (Phase 4) -->
+    <string name="order_due">Order by due date</string>
+    <string name="order_mine">My order</string>
+    <string name="order_hint">My order: hold a task, then drag it.</string>
 </resources>

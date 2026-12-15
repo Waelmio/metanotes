@@ -125,6 +125,12 @@ class TasksRepository @Inject constructor(
         return true
     }
 
+    /** "My order": writes these positions (by task id), all or none. */
+    suspend fun setPositions(positions: Map<Long, Long>) {
+        val listIds = db.withTransaction { positions.mapNotNull { (id, p) -> editInside(id) { ICalEdit.sortOrder(it, p) } } }
+        listIds.firstOrNull()?.let { changed(it) }
+    }
+
     /** [edit] inside a transaction already open; returns the task's list, or null when nothing changed. */
     private suspend fun editInside(id: Long, change: (String) -> String): Long? {
         val t = tasks.get(id) ?: return null

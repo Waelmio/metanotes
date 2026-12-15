@@ -108,7 +108,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     val time: LocalTime? = if (parsed.date != null) parsed.time else pickedMinute?.let { LocalTime.of(it / 60, it % 60) }
     val prio = priority ?: parsed.priority
     val parents = remember(ui.rows, list?.id) {
-        ui.rows.filter { it.listId == list?.id && !it.done }.sortedWith(TaskViews.order)
+        ui.rows.filter { it.listId == list?.id && !it.done }.sortedWith(if (ui.order == app.metanotes.data.TaskOrder.MINE) MyOrder.order else TaskViews.order)
     }
 
     fun add(open: Boolean) {

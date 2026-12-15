@@ -78,7 +78,8 @@ object TaskViews {
         return TaskItem(r, depth, k.count { it.done }, k.size)
     }
 
-    fun listView(rows: List<TaskRow>, listId: Long): ListView {
+    /** One list, open tasks and their subtasks in [order] (by due date, or [MyOrder.order]). */
+    fun listView(rows: List<TaskRow>, listId: Long, order: Comparator<TaskRow> = this.order): ListView {
         val inList = rows.filter { it.listId == listId }
         val kids = children(inList)
         val top = topLevel(inList)

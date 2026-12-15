@@ -80,8 +80,9 @@ class TaskDetailViewModel @AssistedInject constructor(
     val ui: StateFlow<TaskDetailUi> = repo.observeTask(taskId).flatMapLatest { t ->
         if (t == null) flowOf(TaskDetailUi(loaded = true))
         else {
-            val subs = repo.rows(t.accountId).map { rows ->
-                rows.filter { it.listId == t.listId && it.parentUid == t.uid }.sortedWith(compareBy<TaskRow> { it.done }.then(TaskViews.order))
+            val subs = combine(repo.rows(t.accountId), settings.taskOrder) { rows, o ->
+                val order = if (o == app.metanotes.data.TaskOrder.MINE) MyOrder.order else TaskViews.order
+                rows.filter { it.listId == t.listId && it.parentUid == t.uid }.sortedWith(compareBy<TaskRow> { it.done }.then(order))
             }
             combine(subs, flowOf(t.listId).map { repo.list(it) }) { s, l ->
                 TaskDetailUi(

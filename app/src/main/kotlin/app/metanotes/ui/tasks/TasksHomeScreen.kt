@@ -65,12 +65,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.selected
 import app.metanotes.R
+import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.LocalDate
+import sh.calvin.reorderable.ReorderableItem
 
 /** Colour of a list's dot: the server's colour, or grey. */
 fun listColor(l: TaskListEntity?): Color =
@@ -141,6 +146,8 @@ fun TasksHomeScreen(
                 onSyncNow = if (ui.server) ({ vm.syncNow() }) else null,
                 onSettings = onOpenSettings,
                 onManageLists = onManageLists,
+                order = ui.order,
+                onOrder = vm::setOrder,
             )
             when {
                 ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
@@ -171,6 +178,8 @@ private fun Header(
     onSyncNow: (() -> Unit)?,
     onSettings: () -> Unit,
     onManageLists: () -> Unit,
+    order: TaskOrder,
+    onOrder: (TaskOrder) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -199,6 +208,15 @@ private fun Header(
             IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.task_options)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (view == TaskView.LISTS) {
+                    for ((o, label) in listOf(TaskOrder.DUE to R.string.order_due, TaskOrder.MINE to R.string.order_mine)) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label), fontWeight = if (o == order) FontWeight.Bold else null) },
+                            trailingIcon = { if (o == order) Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(20.dp), tint = c.primary) },
+                            onClick = { menu = false; onOrder(o) },
+                            modifier = Modifier.semantics { selected = o == order },
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     DropdownMenuItem(
                         text = { Text(stringResource(if (showCompleted) R.string.hide_completed else R.string.show_completed)) },
                         onClick = { menu = false; onToggleCompleted() },
@@ -225,7 +243,8 @@ private fun ListsView(
 ) {
     val c = MaterialTheme.colorScheme
     val shown = ui.shown ?: return
-    val view = remember(ui.rows, shown.id) { TaskViews.listView(ui.rows, shown.id) }
+    val mine = ui.order == TaskOrder.MINE
+    val view = remember(ui.rows, shown.id, mine) { TaskViews.listView(ui.rows, shown.id, if (mine) MyOrder.order else TaskViews.order) }
     val now = vm.now()
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
     val words = dueWords()
@@ -243,9 +262,21 @@ private fun ListsView(
                     onShowCompleted = { vm.showCompleted.value = true },
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-                    items(view.open, key = { it.row.id }) { item ->
-                        TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, onChevron = { vm.toggleSubtasks(item.row) })
+                val drag = rememberTaskDrag(view.open, shown.id, vm::place)
+                LazyColumn(Modifier.fillMaxSize(), state = drag.listState, contentPadding = PaddingValues(vertical = 4.dp)) {
+                    if (mine && shown.writable && view.open.size > 1) item(key = "hint") {
+                        Text(stringResource(R.string.order_hint), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                    }
+                    items(drag.shown, key = { it.row.id }) { item ->
+                        ReorderableItem(drag.reorder, key = item.row.id, enabled = mine) { dragging ->
+                            Surface(
+                                color = if (dragging) c.surfaceVariant else c.background,
+                                shadowElevation = if (dragging) 6.dp else 0.dp,
+                                modifier = if (mine && shown.writable && !item.row.done) with(drag) { dragged(item) } else Modifier,
+                            ) {
+                                TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, onChevron = { vm.toggleSubtasks(item.row) })
+                            }
+                        }
                     }
                     if (view.completed.isNotEmpty()) {
                         item(key = "completed") {

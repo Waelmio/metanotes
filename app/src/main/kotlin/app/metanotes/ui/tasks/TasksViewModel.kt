@@ -6,6 +6,7 @@ import app.metanotes.backend.ical.ICalEdit
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.PendingTaskDelete
 import app.metanotes.data.TaskUndo
@@ -60,6 +61,7 @@ data class TasksUi(
     val shown: TaskListEntity? = null,
     val defaultList: TaskListEntity? = null,
     val today: LocalDate = LocalDate.now(),
+    val order: TaskOrder = TaskOrder.DUE,
     val loaded: Boolean = false,
 ) {
     val tasksOn: Boolean get() = account?.tasksOn == true
@@ -86,11 +88,12 @@ class TasksViewModel @Inject constructor(
             repo.rows(a.id),
             combine(settings.taskView, settings.shownTaskList, settings.defaultTaskList, ::Triple),
             todayFlow(),
-        ) { lists, rows, (view, shownId, defaultId), today ->
+            settings.taskOrder,
+        ) { lists, rows, (view, shownId, defaultId), today, order ->
             val sorted = TaskViews.sortLists(lists)
             val default = TaskViews.defaultList(sorted, defaultId)
             val shown = sorted.firstOrNull { it.id == shownId } ?: default ?: sorted.firstOrNull()
-            TasksUi(a, sorted, rows, view, shown, default, today, loaded = true)
+            TasksUi(a, sorted, rows, view, shown, default, today, order, loaded = true)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TasksUi())
 
@@ -119,6 +122,11 @@ class TasksViewModel @Inject constructor(
 
     // The changes outlive the screen (a tick right before leaving still counts).
     fun setDone(id: Long, done: Boolean) = appScope.launch { repo.setDone(id, done) }
+
+    fun setOrder(o: TaskOrder) = viewModelScope.launch { settings.setTaskOrder(o) }
+
+    /** A task was dragged to its place in [level] (its level in the new order). */
+    fun place(level: List<TaskRow>, moved: Long) = appScope.launch { repo.setPositions(MyOrder.positions(level, moved)) }
 
     fun toggleSubtasks(row: TaskRow) = appScope.launch { repo.edit(row.id) { ICalEdit.hideSubtasks(it, !row.hideSubtasks) } }
 

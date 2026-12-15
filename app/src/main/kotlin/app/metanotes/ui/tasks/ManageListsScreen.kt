@@ -79,7 +79,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
 import app.metanotes.data.ListChange
 import app.metanotes.data.db.TaskListEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -114,11 +116,21 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
         }
     }
 
-    // The order shown while dragging; the database's order again once it changes.
+    // The order shown while dragging and until the server answered; otherwise the saved one.
     var order by remember { mutableStateOf(ui.lists.map { it.id }) }
     var dragging by remember { mutableStateOf(false) }
     if (!dragging && order != ui.lists.map { it.id }) order = ui.lists.map { it.id }
     val byId = ui.lists.associateBy { it.id }
+    fun save() {
+        val wanted = order
+        scope.launch {
+            dragging = true
+            vm.reorder(wanted)?.join()
+            // Saved: wait for the page's lists to follow. Refused or offline: back to the old order (the message says why).
+            withTimeoutOrNull(300) { vm.ui.first { u -> u.lists.map { it.id } == wanted } }
+            dragging = false
+        }
+    }
     val listState = rememberLazyListState()
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         val fromId = from.key as? Long ?: return@rememberReorderableLazyListState
@@ -132,7 +144,7 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
         val j = i + by
         if (i < 0 || j !in order.indices) return
         order = order.toMutableList().apply { add(j, removeAt(i)) }
-        vm.reorder(order)
+        save()
     }
 
     Scaffold(
@@ -164,11 +176,9 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
                             sub = subtitle(l, ui),
                             isDragging = isDragging,
                             handle = Modifier.draggableHandle(
+                                enabled = !busy,
                                 onDragStarted = { dragging = true },
-                                onDragStopped = {
-                                    dragging = false
-                                    vm.reorder(order)
-                                },
+                                onDragStopped = { save() },
                             ),
                             a11y = Modifier.semantics {
                                 customActions = listOf(

@@ -27,6 +27,9 @@ enum class MarkdownSymbols { CURRENT_LINE, ALWAYS }
 /** The Tasks home's view: one list at a time, or every list by due date. */
 enum class TaskView { LISTS, BY_DATE }
 
+/** The order of tasks inside a list: by due date, or the one set by dragging. */
+enum class TaskOrder { DUE, MINE }
+
 /** Small app settings kept in DataStore. */
 @Singleton
 class AppSettings @Inject constructor(private val store: DataStore<Preferences>) {
@@ -98,6 +101,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
      * setting (choice 33).
      */
     val taskView: Flow<TaskView> = store.data.map { p -> p.enumOf(taskViewKey, TaskView.LISTS) }
+
+    private val taskOrderKey = stringPreferencesKey("task_order")
+
+    /** The order in the Lists view and of subtasks, for all lists. */
+    val taskOrder: Flow<TaskOrder> = store.data.map { p -> p.enumOf(taskOrderKey, TaskOrder.DUE) }
+
+    suspend fun setTaskOrder(value: TaskOrder) {
+        store.edit { it[taskOrderKey] = value.name }
+    }
 
     /** The app opens on the tab it was left on: Tasks when true (choice 35). */
     val tasksTab: Flow<Boolean> = store.data.map { p -> p[tasksTabKey] ?: false }

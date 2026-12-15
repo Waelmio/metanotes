@@ -22,7 +22,7 @@ It builds the app, installs it and opens it. Running it again updates the app an
 
 ### By hand
 
-Start a virtual phone or connect a phone, then run this in the project's folder. If Android Studio or its SDK is installed elsewhere, change the two paths.
+Start a virtual phone or connect a phone, then run this in the project's folder. If Android Studio or its SDK is installed elsewhere, change the two paths. On Windows, use PowerShell: the Command Prompt answers `& was unexpected at this time`.
 
 **Windows (PowerShell)**
 

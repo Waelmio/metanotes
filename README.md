@@ -60,12 +60,13 @@ Phones accept an update only if it is signed with the same key as the installed 
 
 1. **Make the key, once:** `.\run signing-key` (Windows) or `./run signing-key` (Linux). It asks you to choose a password, and puts the key in the project's `.secrets` folder, which git ignores.
 
-   Or by hand, in the project's folder, with `JAVA_HOME` set as [above](#by-hand):
+   Or by hand, in the project's folder:
 
    **Windows (PowerShell)**
 
    ```powershell
-   mkdir .secrets
+   $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
+   mkdir -Force .secrets
    & "$env:JAVA_HOME\bin\keytool" -genkeypair -storetype PKCS12 -keystore .secrets\metanotes-release.p12 -alias metanotes -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=MetaNotes"
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\.secrets\metanotes-release.p12")) | Set-Content -NoNewline .secrets\SIGNING_KEY.txt
    ```
@@ -73,7 +74,8 @@ Phones accept an update only if it is signed with the same key as the installed 
    **Linux**
 
    ```sh
-   mkdir -m 700 .secrets
+   export JAVA_HOME=/opt/android-studio/jbr
+   mkdir -p -m 700 .secrets
    "$JAVA_HOME/bin/keytool" -genkeypair -storetype PKCS12 -keystore .secrets/metanotes-release.p12 -alias metanotes -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=MetaNotes"
    base64 -w0 .secrets/metanotes-release.p12 > .secrets/SIGNING_KEY.txt
    ```

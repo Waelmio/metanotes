@@ -30,8 +30,12 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: gradle
+      # Tried again after a pause: the download sites turn GitHub's shared machines away at times.
+      - name: Download the build tools
+        run: for i in 1 2 3 4; do ./gradlew help --console=plain && exit 0; sleep $((i * 20)); done; exit 1
+      # The release app too (unsigned here): so a release finds its libraries saved, and can't be the first to fail.
       - name: Test and build
-        run: ./gradlew test :app:assembleDebug :editor-test-app:assembleDebug --continue --console=plain
+        run: ./gradlew test :app:assembleDebug :app:assembleRelease :editor-test-app:assembleDebug --continue --console=plain
       - name: List the failed tests
         if: failure()
         run: python3 .github/failed_tests.py

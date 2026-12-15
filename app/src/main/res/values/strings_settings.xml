@@ -39,7 +39,7 @@
 
     <!-- Licences page -->
     <string name="licences_title">Licence and libraries</string>
-    <string name="licences_app">metanotes is free software under the Apache License 2.0. It keeps your notes on your phone and on your own Nextcloud: no analytics, no trackers, no Google services.</string>
+    <string name="licences_app">MetaNotes is free software under the Apache License 2.0. It keeps your notes on your phone and on your own Nextcloud: no analytics, no trackers, no Google services.</string>
     <string name="licences_libraries">Open-source libraries in this app</string>
     <string name="licences_apache">Apache License 2.0</string>
     <string name="licences_bsd2">BSD 2-Clause License</string>

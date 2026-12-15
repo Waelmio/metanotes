@@ -81,7 +81,7 @@
 
     <!-- Local network (Android 17's "Nearby devices") -->
     <string name="local_network_title">Your server is on your home network</string>
-    <string name="local_network_text">To reach it, Android asks you to allow “Nearby devices”. metanotes uses this only to connect to your server, nothing else.</string>
+    <string name="local_network_text">To reach it, Android asks you to allow “Nearby devices”. MetaNotes uses this only to connect to your server, nothing else.</string>
     <string name="local_network_continue">Continue</string>
 
     <!-- Settings: account and log out -->
@@ -89,7 +89,7 @@
     <string name="account_where">%1$s · Notes API %2$s</string>
     <string name="log_out_revoke">Log out and revoke app password</string>
     <string name="logout_title">Log out of %1$s?</string>
-    <string name="logout_text">metanotes asks Nextcloud to delete its app password. Your notes on the server stay there.</string>
+    <string name="logout_text">MetaNotes asks Nextcloud to delete its app password. Your notes on the server stay there.</string>
     <plurals name="logout_waiting">
         <item quantity="one">%1$d change hasn\'t reached the server yet.</item>
         <item quantity="other">%1$d changes haven\'t reached the server yet.</item>

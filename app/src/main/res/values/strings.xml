@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">metanotes</string>
+    <string name="app_name">MetaNotes</string>
     <string name="search_hint">Search notes</string>
     <string name="open_folders">Open folders</string>
     <string name="list_view">Switch to list view</string>
@@ -72,8 +72,8 @@
     <string name="not_synced_yet">Not synced yet</string>
     <string name="sync_failed">Sync failed: %1$s</string>
     <string name="fail_offline">no connection to the server</string>
-    <string name="fail_local_network">the server is on your local network: allow metanotes to reach it (Nearby devices permission in the phone\'s settings)</string>
-    <string name="local_network_denied">The server is on your local network. metanotes can reach it only with the Nearby devices permission: allow it when asked, or in the phone\'s settings under Apps → metanotes → Permissions.</string>
+    <string name="fail_local_network">the server is on your local network: allow MetaNotes to reach it (Nearby devices permission in the phone\'s settings)</string>
+    <string name="local_network_denied">The server is on your local network. MetaNotes can reach it only with the Nearby devices permission: allow it when asked, or in the phone\'s settings under Apps → MetaNotes → Permissions.</string>
     <string name="fail_untrusted">the server\'s certificate isn\'t trusted</string>
     <string name="fail_login">login no longer valid, log in again</string>
     <string name="fail_locked">the server\'s files are locked, try again later</string>

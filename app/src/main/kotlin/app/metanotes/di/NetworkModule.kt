@@ -36,7 +36,7 @@ object NetworkModule {
      * (res/xml/network_security_config.xml: the phone's built-in certificate authorities, and in debug builds also
      * the fake server's), plus each certificate you approved by its fingerprint for its server
      * ([TrustedCertificates]). A redirect from https to plain http is never followed. The User-Agent is also the
-     * name Nextcloud gives the app password ("metanotes/0.1 (Android)" under Settings, Security).
+     * name Nextcloud gives the app password ("MetaNotes/0.1 (Android)" under Settings, Security).
      */
     @Provides
     @Singleton
@@ -45,7 +45,7 @@ object NetworkModule {
         .readTimeout(60, TimeUnit.SECONDS)
         .followSslRedirects(false)
         .addNetworkInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "metanotes/${BuildConfig.VERSION_NAME} (Android)").build())
+            chain.proceed(chain.request().newBuilder().header("User-Agent", "MetaNotes/${BuildConfig.VERSION_NAME} (Android)").build())
         }
         .build()
 

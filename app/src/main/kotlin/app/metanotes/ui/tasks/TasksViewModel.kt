@@ -52,7 +52,7 @@ fun todayFlow(): Flow<LocalDate> = flow {
     }
 }.distinctUntilChanged()
 
-/** What the Tasks home shows. */
+/** What the Tasks home shows: [lists] and [rows] without the hidden lists. */
 data class TasksUi(
     val account: AccountEntity? = null,
     val lists: List<TaskListEntity> = emptyList(),
@@ -64,6 +64,8 @@ data class TasksUi(
     val today: LocalDate = LocalDate.now(),
     val order: TaskOrder = TaskOrder.DUE,
     val loaded: Boolean = false,
+    /** Some lists are hidden (Manage lists). */
+    val someHidden: Boolean = false,
 ) {
     val tasksOn: Boolean get() = account?.tasksOn == true
     val server: Boolean get() = account?.type == AccountType.NEXTCLOUD
@@ -92,10 +94,11 @@ class TasksViewModel @Inject constructor(
             todayFlow(),
             settings.taskOrder,
         ) { lists, rows, (view, shownId, defaultId), today, order ->
-            val sorted = TaskViews.sortLists(lists)
+            val sorted = TaskViews.sortLists(lists.filter { !it.hidden })
+            val hidden = lists.filter { it.hidden }.map { it.id }.toSet()
             val default = TaskViews.defaultList(sorted, defaultId)
             val shown = sorted.firstOrNull { it.id == shownId } ?: default ?: sorted.firstOrNull()
-            TasksUi(a, sorted, rows, view, shown, default, today, order, loaded = true)
+            TasksUi(a, sorted, if (hidden.isEmpty()) rows else rows.filter { it.listId !in hidden }, view, shown, default, today, order, loaded = true, someHidden = hidden.isNotEmpty())
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TasksUi())
 

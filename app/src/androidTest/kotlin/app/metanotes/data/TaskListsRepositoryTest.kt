@@ -88,6 +88,54 @@ class TaskListsRepositoryTest {
     private suspend fun syncOk() = sync.sync().also { assertFalse("sync failed: $it", it is SyncResult.Failed) }
     private suspend fun list(name: String): TaskListEntity = db.taskLists().all(accountId).single { it.name == name }
 
+    /** Hidden on this phone only: out of the badge and search, still synced, and no sync or change brings it back. */
+    @Test
+    fun aHiddenListStaysHiddenAndSyncs() = runTest {
+        syncOk()
+        val today = java.time.LocalDate.now()
+        val home = list("Home")
+        val id = tasks.add(home.id, "Zebra crossing", app.metanotes.backend.ical.TaskTime.Day(today))!!
+        syncOk()
+        val due = tasks.dueCount(accountId, today).first()
+        val inHome = tasks.rows(accountId).first().count { it.listId == home.id && !it.done && it.dueDay != null && it.dueDay!! <= today.toEpochDay() }
+        val before = store.list("home")
+        lists.setHidden(home, true)
+        assertTrue(inHome > 0)
+        assertEquals(due - inHome, tasks.dueCount(accountId, today).first())
+        assertTrue(tasks.search(accountId, "zebra*").first().isEmpty())
+        assertEquals("nothing is sent", before, store.list("home"))
+        // Its changes still go out, and come in.
+        tasks.edit(id) { app.metanotes.backend.ical.ICalEdit.summary(it, "Zebra crossing 2") }
+        syncOk()
+        assertEquals(app.metanotes.data.db.TaskState.SYNCED, tasks.task(id)!!.state)
+        // New name, colour and order, made with a row read before it was hidden: it stays hidden.
+        assertEquals(ListChange.Done, lists.rename(home, "House"))
+        assertEquals(ListChange.Done, lists.recolor(home, "#2E7D32"))
+        assertEquals(ListChange.Done, lists.reorder(accountId, db.taskLists().all(accountId).map { it.id }.reversed()))
+        syncOk()
+        db.taskLists().update(home.copy(name = "House"))
+        assertTrue(list("House").hidden)
+        lists.setHidden(home, false)
+        assertEquals(1, tasks.search(accountId, "zebra*").first().size)
+        assertEquals(due, tasks.dueCount(accountId, today).first())
+    }
+
+    /** Removed on the server with unsent tasks: they exist only here now, so the list shows again. */
+    @Test
+    fun aHiddenListKeptFromTheServerShowsAgain() = runTest {
+        syncOk()
+        val home = list("Home")
+        lists.setHidden(home, true)
+        tasks.add(home.id, "Only here")
+        val b = backend()
+        b.deleteList(home.href!!)
+        (b as? AutoCloseable)?.close()
+        syncOk()
+        val kept = db.taskLists().get(home.id)!!
+        assertEquals("Home", kept.keptFrom)
+        assertFalse(kept.hidden)
+    }
+
     @Test
     fun aNewListIsMadeOnTheServerAndStaysAfterSync() = runTest {
         syncOk()

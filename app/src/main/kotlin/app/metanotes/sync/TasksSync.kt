@@ -166,6 +166,8 @@ class TasksSync @Inject constructor(
                 }
                 for (t in inList - keep.toSet()) tasks.delete(t.id)
                 lists.update(l.copy(href = null, syncToken = null, writable = true, keptFrom = l.name, name = "Kept from ${l.name}"))
+                // Its tasks exist only here now: shown, also when the list was hidden.
+                lists.setHidden(l.id, false)
                 for (t in keep) {
                     val ics = t.conflictIcs ?: t.ics
                     val f = TaskFields.of(ics, zone.zone())

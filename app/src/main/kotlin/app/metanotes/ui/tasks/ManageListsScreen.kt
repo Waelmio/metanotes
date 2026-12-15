@@ -35,6 +35,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -164,7 +166,14 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
                         if (ui.server) stringResource(R.string.lists_intro_server, ui.host ?: "") else stringResource(R.string.lists_intro_phone),
                         fontSize = 13.sp,
                         color = c.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 10.dp),
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 6.dp),
+                    )
+                    Text(
+                        stringResource(if (ui.server) R.string.lists_hide_help_server else R.string.lists_hide_help_phone),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                     )
                 }
                 items(order.mapNotNull { byId[it] }, key = { it.id }) { l ->
@@ -190,6 +199,13 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
                             onRename = { dialog = ListDialog.Rename(l) },
                             onColor = { dialog = ListDialog.Color(l) },
                             onDefault = { vm.makeDefault(l) },
+                            onShown = { on ->
+                                if (l.id != ui.defaultId) vm.setShown(l, on)
+                                else scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar(context.getString(R.string.default_list_stays))
+                                }
+                            },
                             onDelete = {
                                 scope.launch {
                                     val n = ui.counts[l.id]?.let { it.open + it.done } ?: 0
@@ -290,10 +306,11 @@ private sealed interface ListDialog {
     data class Delete(val list: TaskListEntity, val tasks: Int, val unsent: Int) : ListDialog
 }
 
-/** "Default list · 4 open", "Shared by Sam · read only · 2 open", "9 open · 5 done". */
+/** "Default list · 4 open", "Hidden, reminders still ring · 2 open", "Shared by Sam · read only · 2 open", "9 open · 5 done". */
 @Composable
 private fun subtitle(l: TaskListEntity, ui: ManageListsUi): String {
     val parts = ArrayList<String>()
+    if (l.hidden) parts += stringResource(R.string.list_hidden)
     if (l.id == ui.defaultId) parts += stringResource(R.string.default_list)
     if (l.sharedBy != null) parts += stringResource(R.string.shared_by, l.sharedBy)
     if (!l.writable) parts += stringResource(R.string.read_only_lower)
@@ -315,6 +332,7 @@ private fun ListRow(
     onRename: () -> Unit,
     onColor: () -> Unit,
     onDefault: () -> Unit,
+    onShown: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -328,9 +346,16 @@ private fun ListRow(
             }
             Box(Modifier.size(14.dp).background(listColor(l), CircleShape))
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(listName(l), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listName(l), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (l.hidden) c.onSurfaceVariant else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(sub, fontSize = 13.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            val shows = stringResource(R.string.show_list, l.name)
+            // The default's switch answers with the reason, so it looks off-limits but can still be tapped.
+            Switch(
+                checked = !l.hidden,
+                onCheckedChange = onShown,
+                modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = shows }.then(if (isDefault) Modifier.alpha(0.45f) else Modifier),
+            )
             Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.list_options, l.name)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

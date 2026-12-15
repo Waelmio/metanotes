@@ -185,8 +185,8 @@ class TaskDetailViewModel @AssistedInject constructor(
             title = pending.first ?: t.summary,
             subtasks = repo.subtasksOf(taskId).map { it.summary },
             parentTitle = t.parentUid?.let { p -> rows.firstOrNull { it.listId == t.listId && it.uid == p }?.summary },
-            // Lists kept after their removal on the server are only for emptying.
-            targets = lists.filter { it.id != t.listId && it.writable && it.keptFrom == null }
+            // Lists kept after their removal on the server are only for emptying; hidden ones are left out.
+            targets = lists.filter { it.id != t.listId && it.writable && it.keptFrom == null && !it.hidden }
                 .map { l -> MoveTarget(l, rows.count { it.listId == l.id && !it.done }, l.id == default?.id) },
             server = lists.any { it.href != null },
         )

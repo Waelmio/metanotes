@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -395,7 +396,20 @@ interface TaskListDao {
     suspend fun insert(list: TaskListEntity): Long
 
     @Update
-    suspend fun update(list: TaskListEntity)
+    suspend fun updateAll(list: TaskListEntity)
+
+    /**
+     * Writes everything but whether the list is hidden, which stays as it is now: a sync or a change on the server
+     * takes a while, and hiding a list meanwhile must not be lost.
+     */
+    @Transaction
+    suspend fun update(list: TaskListEntity) {
+        val now = get(list.id) ?: return
+        updateAll(list.copy(hidden = now.hidden))
+    }
+
+    @Query("UPDATE task_lists SET hidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
 
     /** Removes the list and its tasks. */
     @Query("DELETE FROM task_lists WHERE id = :id")
@@ -414,10 +428,11 @@ interface TaskDao {
     @Query("SELECT $ROW FROM tasks WHERE accountId = :accountId AND state != 'DELETED'")
     fun observeRows(accountId: Long): Flow<List<TaskRow>>
 
-    /** Open tasks due today or earlier: the Tasks tab's badge. */
+    /** Open tasks due today or earlier, in lists not hidden: the Tasks tab's badge. */
     @Query(
         """SELECT COUNT(*) FROM tasks WHERE accountId = :accountId AND state != 'DELETED' AND done = 0
-           AND dueDay IS NOT NULL AND dueDay <= :today""",
+           AND dueDay IS NOT NULL AND dueDay <= :today
+           AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)""",
     )
     fun observeDueCount(accountId: Long, today: Long): Flow<Int>
 
@@ -502,11 +517,12 @@ interface TaskDao {
     )
     fun observeWaiting(accountId: Long): Flow<List<WaitingTask>>
 
-    /** Tasks whose title, notes or tags match [query] (a search-index query, as for notes). Open first, then by due day. */
+    /** Tasks in lists not hidden whose title, notes or tags match [query] (a search-index query, as for notes). Open first, then by due day. */
     @Query(
         """SELECT t.id, t.listId, t.summary, t.description, t.tags, t.done, t.priority, t.dueDay, t.dueMinute FROM tasks t
            JOIN tasks_fts ON tasks_fts.rowid = t.id
            WHERE tasks_fts MATCH :query AND t.accountId = :accountId AND t.state != 'DELETED'
+           AND t.listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)
            ORDER BY t.done, t.dueDay IS NULL, t.dueDay, t.id DESC LIMIT :limit""",
     )
     fun search(accountId: Long, query: String, limit: Int): Flow<List<TaskSearchRow>>

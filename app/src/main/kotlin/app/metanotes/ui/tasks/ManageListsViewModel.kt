@@ -91,7 +91,16 @@ class ManageListsViewModel @Inject constructor(
 
     fun delete(l: TaskListEntity) = run { repo.delete(l) }
 
-    fun makeDefault(l: TaskListEntity) = viewModelScope.launch { settings.setDefaultTaskList(l.id) }
+    /** The default list always shows, as new tasks go there: a hidden list made the default is shown again. */
+    fun makeDefault(l: TaskListEntity) = viewModelScope.launch {
+        if (l.hidden) repo.setHidden(l, false)
+        settings.setDefaultTaskList(l.id)
+    }
+
+    /** Shows or hides a list, on this phone only. The default list stays shown (the page says why). */
+    fun setShown(l: TaskListEntity, shown: Boolean) = viewModelScope.launch {
+        if (shown || l.id != ui.value.defaultId) repo.setHidden(l, !shown)
+    }
 
     /** After a drag: the new order, first to last. */
     fun reorder(ids: List<Long>) = ui.value.account?.let { a ->

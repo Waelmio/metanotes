@@ -150,6 +150,7 @@ fun TasksHomeScreen(
                 onOrder = vm::setOrder,
             )
             when {
+                ui.lists.isEmpty() && ui.someHidden -> AllHidden(onManageLists)
                 ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
                 byDate -> ByDateView(ui, filter, vm, onOpenTask)
                 else -> ListsView(ui, showCompleted, vm, onOpenTask, onAdd = { quickAdd = it }, onManageLists = onManageLists)
@@ -373,7 +374,7 @@ private fun ByDateView(ui: TasksUi, filter: DateFilter, vm: TasksViewModel, onOp
             if (filter != DateFilter()) {
                 Text(stringResource(R.string.nothing_matches), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
             } else {
-                AllDone(stringResource(R.string.all_done), stringResource(R.string.all_done_by_date_text), 0) {}
+                AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text), 0) {}
             }
             return
         }
@@ -574,6 +575,16 @@ private fun NoLists(server: Boolean, syncing: Boolean, onSyncNow: () -> Unit) {
             Text(stringResource(R.string.no_lists_text), fontSize = 15.sp, color = c.onSurfaceVariant, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             OutlinedButton(onClick = onSyncNow, enabled = !syncing, modifier = Modifier.padding(top = 20.dp)) { Text(stringResource(R.string.sync_now), fontWeight = FontWeight.SemiBold) }
         }
+    }
+}
+
+/** Every list is hidden (possible when none can take tasks, so none is the default). */
+@Composable
+private fun AllHidden(onManageLists: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(painterResource(R.drawable.ic_tasks), null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.all_lists_hidden), fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
+        OutlinedButton(onClick = onManageLists, modifier = Modifier.padding(top = 20.dp)) { Text(stringResource(R.string.manage_lists), fontWeight = FontWeight.SemiBold) }
     }
 }
 

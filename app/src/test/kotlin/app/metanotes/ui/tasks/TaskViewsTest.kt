@@ -56,6 +56,16 @@ class TaskViewsTest {
         assertEquals(listOf("Newer done", "Old done"), v.completed.map { it.row.summary })
     }
 
+    @Test fun aHiddenListIsNeverTheDefault() {
+        fun l(id: Long, hidden: Boolean = false, writable: Boolean = true) =
+            app.metanotes.data.db.TaskListEntity(id = id, accountId = 1, name = "L$id", hidden = hidden, writable = writable)
+        val lists = listOf(l(1, hidden = true), l(2, writable = false), l(3), l(4))
+        assertEquals(3L, TaskViews.defaultList(lists, null)!!.id)
+        assertEquals(4L, TaskViews.defaultList(lists, 4)!!.id)
+        assertEquals(3L, TaskViews.defaultList(lists, 1)!!.id)
+        assertEquals(null, TaskViews.defaultList(listOf(l(1, hidden = true), l(2, writable = false)), null))
+    }
+
     /** "Only this task": its open subtasks don't vanish under "Completed". */
     @Test fun openSubtasksOfADoneTaskStandOnTheirOwn() {
         val rows = listOf(

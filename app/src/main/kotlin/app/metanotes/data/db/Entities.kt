@@ -210,6 +210,8 @@ data class TaskListEntity(
     val keptFrom: String? = null,
     /** A calendar someone shared with the user: their name ("Shared by Sam"); null for the user's own lists. */
     val sharedBy: String? = null,
+    /** Hidden in Manage lists, on this phone only: not in the views, the badge, search or the pickers. Changed only by `setHidden`. */
+    @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
 )
 
 /**

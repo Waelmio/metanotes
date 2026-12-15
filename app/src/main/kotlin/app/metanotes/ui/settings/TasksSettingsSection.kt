@@ -62,7 +62,7 @@ class TasksSettingsViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val lists: StateFlow<List<TaskListEntity>> = accountId.flatMapLatest { id ->
         if (id == null) kotlinx.coroutines.flow.flowOf(emptyList()) else tasks.lists(id)
-    }.map { TaskViews.sortLists(it).filter { l -> l.writable } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.map { TaskViews.sortLists(it).filter { l -> l.writable && !l.hidden } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
     fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }

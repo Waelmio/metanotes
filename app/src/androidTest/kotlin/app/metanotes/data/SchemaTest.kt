@@ -98,4 +98,32 @@ class SchemaTest {
             }
         }
     }
+
+    /** 5 → 6 adds hidden lists: every list and task stays as it was, and no list is hidden. */
+    @Test
+    fun version5To6KeepsListsShown() {
+        helper.createDatabase("schema-test-6.db", 5).use { db ->
+            db.execSQL("INSERT INTO accounts (id, type, displayName) VALUES (1, 'NEXTCLOUD', 'alex')")
+            db.execSQL("INSERT INTO task_lists (id, accountId, href, name, color, serverOrder, writable, syncToken, sharedBy) VALUES (1, 1, '/a/', 'Home', '#2E7D32', 3, 1, 'tok', 'Sam')")
+            db.execSQL("INSERT INTO task_lists (id, accountId, name, writable) VALUES (2, 1, 'Phone', 1)")
+            db.execSQL(
+                """INSERT INTO tasks (accountId, listId, uid, ics, state, summary, description, done, priority, tags, hideSubtasks, repeats, hasAlarms, modified, editCounter, alarmsHandledUntil, createdAt)
+                   VALUES (1, 1, 'u', 'BEGIN:VCALENDAR', 'DIRTY', 'Task', '', 0, 0, '', 0, 0, 0, 1, 2, 0, 5)""",
+            )
+        }
+        helper.runMigrationsAndValidate("schema-test-6.db", 6, true).use { db ->
+            db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden FROM task_lists ORDER BY id").use { c ->
+                org.junit.Assert.assertEquals(2, c.count)
+                org.junit.Assert.assertTrue(c.moveToFirst())
+                org.junit.Assert.assertEquals(listOf("/a/", "Home", "#2E7D32", "3", "tok", "Sam", "0"), (0..6).map { c.getString(it) })
+                org.junit.Assert.assertTrue(c.moveToNext())
+                org.junit.Assert.assertEquals("Phone", c.getString(1))
+                org.junit.Assert.assertEquals(0, c.getInt(6))
+            }
+            db.query("SELECT summary, state, editCounter, createdAt FROM tasks").use { c ->
+                org.junit.Assert.assertTrue(c.moveToFirst())
+                org.junit.Assert.assertEquals(listOf("Task", "DIRTY", "2", "5"), (0..3).map { c.getString(it) })
+            }
+        }
+    }
 }

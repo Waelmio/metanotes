@@ -51,6 +51,10 @@ android {
     }
 
     buildTypes {
+        // The test version: an app of its own ("MetaNotes Test"), so it can be installed next to the released one.
+        debug {
+            applicationIdSuffix = ".test"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false

@@ -165,6 +165,12 @@ object TaskViews {
     private fun defaultOf(lists: List<TaskListEntity>, chosen: Long?): TaskListEntity? =
         lists.firstOrNull { it.id == chosen && it.writable } ?: lists.firstOrNull { it.writable && it.keptFrom == null } ?: lists.firstOrNull { it.writable }
 
+    /** [all] lists after the [shown] ones were put in a new order: the hidden ones keep their places. */
+    fun reorderShown(all: List<Long>, shown: List<Long>): List<Long> {
+        val next = shown.filter { it in all }.iterator()
+        return all.map { if (it in shown && next.hasNext()) next.next() else it }
+    }
+
     /** The lists in the order of the chips: the server's order, then name; lists kept on this phone last. */
     fun sortLists(lists: List<TaskListEntity>): List<TaskListEntity> =
         lists.sortedWith(compareBy<TaskListEntity>({ it.keptFrom != null }, { it.serverOrder ?: Int.MAX_VALUE }, { it.name.lowercase() }, { it.id }))

@@ -1,7 +1,17 @@
 package app.metanotes.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -23,6 +34,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.metanotes.R
+import app.metanotes.backend.ical.Reminders
 import app.metanotes.data.AppSettings
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskView
@@ -69,6 +81,8 @@ class TasksSettingsViewModel @Inject constructor(
 
     val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
     fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }
+    val defaultReminders: StateFlow<Set<Reminders.Preset>> = settings.defaultReminders.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    fun setDefaultReminders(p: Set<Reminders.Preset>) = viewModelScope.launch { settings.setDefaultReminders(p) }
     val keepReminding: StateFlow<Boolean> = settings.keepReminding.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun setKeepReminding(on: Boolean) = appScope.launch { reminders.setKeepReminding(on) }
     val suggestions: StateFlow<QuickAddSuggestions> = settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
@@ -147,6 +161,17 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
     }
     val notificationsOn = remember(resumed) { vm.notificationsOn() }
     val exact = remember(resumed) { vm.canRingExactly() }
+    val defaults by vm.defaultReminders.collectAsStateWithLifecycle()
+    SettingRow(onClick = { dialog = "reminders" }) {
+        Label(stringResource(R.string.setting_default_reminders), null, Modifier.weight(1f).padding(end = 12.dp))
+        Value(
+            when (defaults.size) {
+                0 -> stringResource(R.string.setting_default_reminders_none)
+                1 -> app.metanotes.ui.tasks.presetName(defaults.single(), use24h)
+                else -> pluralStringResource(R.plurals.setting_default_reminders_count, defaults.size, defaults.size)
+            },
+        )
+    }
     SettingRow(onClick = { dialog = "allday" }) {
         Label(stringResource(R.string.setting_all_day_time), null, Modifier.weight(1f))
         Value(app.metanotes.ui.tasks.timeText(allDay, use24h))
@@ -179,7 +204,14 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             Value(stringResource(if (exact) R.string.setting_allowed else R.string.setting_off))
         }
     }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumed++ }
     when (dialog) {
+        "reminders" -> DefaultRemindersDialog(defaults, use24h, onDismiss = { dialog = null }) { chosen ->
+            vm.setDefaultReminders(chosen)
+            dialog = null
+            // Reminders need Android's permission (choice 20): asked here, as these come without the reminder sheet.
+            if (chosen.isNotEmpty() && !notificationsOn && android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         "allday" -> app.metanotes.ui.tasks.TimeDialog(
             start = allDay, use24h = use24h, onAllDay = { dialog = null },
             onPick = { vm.setAllDayMinute(it); dialog = null },
@@ -211,6 +243,34 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** Settings → Default reminders: any number of them, or none. */
+@Composable
+private fun DefaultRemindersDialog(chosen: Set<Reminders.Preset>, use24h: Boolean, onDismiss: () -> Unit, onSave: (Set<Reminders.Preset>) -> Unit) {
+    var names by rememberSaveable { mutableStateOf(chosen.map { it.name }) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_default_reminders)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.setting_default_reminders_help), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                for (p in Reminders.Preset.entries) {
+                    val on = p.name in names
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { names = if (on) names - p.name else names + p.name },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Text(app.metanotes.ui.tasks.presetName(p, use24h), fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(Reminders.Preset.entries.filter { it.name in names }.toSet()) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

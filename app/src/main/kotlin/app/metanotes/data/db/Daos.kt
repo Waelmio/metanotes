@@ -403,14 +403,27 @@ interface TaskListDao {
     suspend fun updateAll(list: TaskListEntity)
 
     /**
-     * Writes everything but whether the list is hidden, which stays as it is now: a sync or a change on the server
-     * takes a while, and hiding a list meanwhile must not be lost.
+     * Writes everything but whether the list is hidden and an order waiting to be sent, which stay as they are now: a
+     * sync or a change on the server takes a while, and what was changed here meanwhile must not be lost.
      */
     @Transaction
     suspend fun update(list: TaskListEntity) {
         val now = get(list.id) ?: return
-        updateAll(list.copy(hidden = now.hidden, ringMissed = now.ringMissed))
+        updateAll(
+            list.copy(
+                hidden = now.hidden, ringMissed = now.ringMissed,
+                serverOrder = if (now.orderWaiting) now.serverOrder else list.serverOrder, orderWaiting = now.orderWaiting,
+            ),
+        )
     }
+
+    /** A list's place chosen on this phone; [waiting]: the server is told at the next sync. */
+    @Query("UPDATE task_lists SET serverOrder = :order, orderWaiting = :waiting WHERE id = :id")
+    suspend fun setOrder(id: Long, order: Int, waiting: Boolean)
+
+    /** The server has [order] now; a newer one chosen meanwhile still waits. */
+    @Query("UPDATE task_lists SET orderWaiting = 0 WHERE id = :id AND serverOrder = :order")
+    suspend fun orderSent(id: Long, order: Int)
 
     /** Hides a list, or shows it again (then the reminders it missed ring). */
     @Query("UPDATE task_lists SET hidden = :hidden, ringMissed = NOT :hidden WHERE id = :id AND hidden != :hidden")

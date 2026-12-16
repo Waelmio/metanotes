@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.metanotes.R
 import app.metanotes.backend.ical.AlarmTimes
 import app.metanotes.backend.ical.Reminders
+import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.tasks.TaskFields
 import app.metanotes.ui.theme.LocalExtraColors
@@ -143,10 +144,11 @@ fun ReminderSheet(v: VTodo, allDayMinute: Int, vm: TaskDetailViewModel, onDismis
             }
             Text(stringResource(R.string.reminders_add), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
             if (due != null) {
-                Option(R.drawable.ic_clock, stringResource(R.string.reminder_at_due)) { vm.addReminder(Reminders.Preset.AT_DUE); added() }
-                Option(R.drawable.ic_clock, stringResource(R.string.reminder_15_min)) { vm.addReminder(Reminders.Preset.MINUTES_15); added() }
-                Option(R.drawable.ic_clock, stringResource(R.string.reminder_1_hour)) { vm.addReminder(Reminders.Preset.HOUR_1); added() }
-                Option(R.drawable.ic_calendar, stringResource(R.string.reminder_day_before, timeText(9 * 60, use24h))) { vm.addReminder(Reminders.Preset.DAY_BEFORE); added() }
+                for (p in Reminders.Preset.entries) {
+                    // Without a due time, "1 day before" already rings at the time for all-day tasks.
+                    if (p == Reminders.Preset.DAY_BEFORE && due is TaskTime.Day) continue
+                    Option(if (p < Reminders.Preset.DAY_BEFORE) R.drawable.ic_clock else R.drawable.ic_calendar, presetName(p, use24h)) { vm.addReminder(p); added() }
+                }
             }
             Option(R.drawable.ic_calendar, stringResource(R.string.reminder_pick)) { pick = "day" }
 
@@ -186,6 +188,19 @@ fun ReminderSheet(v: VTodo, allDayMinute: Int, vm: TaskDetailViewModel, onDismis
             dismissText = R.string.cancel,
         )
     }
+}
+
+/** A reminder choice in words, for the sheet and Settings → Default reminders. */
+@Composable
+internal fun presetName(p: Reminders.Preset, use24h: Boolean): String = when (p) {
+    Reminders.Preset.AT_DUE -> stringResource(R.string.reminder_at_due)
+    Reminders.Preset.MINUTES_15 -> stringResource(R.string.reminder_15_min)
+    Reminders.Preset.HOUR_1 -> stringResource(R.string.reminder_1_hour)
+    Reminders.Preset.DAY_BEFORE -> stringResource(R.string.reminder_day_before, timeText(9 * 60, use24h))
+    Reminders.Preset.DAY_1 -> stringResource(R.string.reminder_1_day)
+    Reminders.Preset.DAYS_3 -> stringResource(R.string.reminder_3_days)
+    Reminders.Preset.WEEK_1 -> stringResource(R.string.reminder_1_week)
+    Reminders.Preset.WEEKS_2 -> stringResource(R.string.reminder_2_weeks)
 }
 
 /** "Later…" from the notification (choice 19): ring once more, on this phone only. */

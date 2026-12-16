@@ -1,5 +1,6 @@
 package app.metanotes.backend.ical
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -20,8 +21,11 @@ object AlarmTimes {
                     null -> null
                     is TaskTime.Day ->
                         if (t.offset.isZero) base.date.atTime(allDayTime).atZone(phoneZone).toInstant()
-                        else base.date.atStartOfDay(phoneZone).toInstant().plus(t.offset)
-                    is TaskTime.At -> base.instant(phoneZone).plus(t.offset)
+                        else base.date.atStartOfDay().plus(t.offset).atZone(phoneZone).toInstant()
+                    is TaskTime.At ->
+                        // Whole days are days on the calendar (RFC 5545): the same time of day, also when the clocks change in between.
+                        if (t.offset == Duration.ofDays(t.offset.toDays())) base.instant(phoneZone).atZone(phoneZone).plusDays(t.offset.toDays()).toInstant()
+                        else base.instant(phoneZone).plus(t.offset)
                 }
             }
         }

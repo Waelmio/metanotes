@@ -5,9 +5,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.metanotes.backend.ical.Reminders
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class HomeLayout { GRID, LIST }
@@ -148,6 +150,11 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
     /** Settings → Default list (choice 23): where quick add from By date puts tasks; null: the first list. */
     val defaultTaskList: Flow<Long?> = store.data.map { it[defaultListKey] }
 
+    /** Before lists are moved: with no default chosen the first list is it ([shown]), and moving lists must not change that. */
+    suspend fun keepDefaultList(shown: Long?) {
+        if (shown != null && defaultTaskList.first() != shown) setDefaultTaskList(shown)
+    }
+
     suspend fun setDefaultTaskList(id: Long) {
         store.edit { it[defaultListKey] = id }
     }
@@ -165,6 +172,16 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
 
     /** Settings → All-day reminder time (choice 17), minutes after midnight; 9:00 until changed. */
     val allDayReminderMinute: Flow<Int> = store.data.map { it[allDayReminderKey] ?: 9 * 60 }
+
+    private val defaultRemindersKey = androidx.datastore.preferences.core.stringSetPreferencesKey("default_reminders")
+
+    /** Settings → Default reminders: what a task gets when it gets a due date; none until chosen. */
+    val defaultReminders: Flow<Set<Reminders.Preset>> =
+        store.data.map { p -> p[defaultRemindersKey].orEmpty().mapNotNull { n -> Reminders.Preset.entries.firstOrNull { it.name == n } }.toSet() }
+
+    suspend fun setDefaultReminders(presets: Set<Reminders.Preset>) {
+        store.edit { p -> p[defaultRemindersKey] = presets.map { it.name }.toSet() }
+    }
 
     private val keepRemindingKey = androidx.datastore.preferences.core.booleanPreferencesKey("keep_reminding")
 

@@ -23,6 +23,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 
 /** Work that must finish even after the screen that started it is gone (saving a note when you leave it). */
 @Qualifier
@@ -68,6 +69,12 @@ object AppModule {
     fun clock(): Clock = Clock { System.currentTimeMillis() }
 
     /** The phone's time zone as it is at each call (it can change while the app runs). */
+    @Provides
+    fun defaultReminders(settings: app.metanotes.data.AppSettings): app.metanotes.data.DefaultReminderSource = app.metanotes.data.DefaultReminderSource {
+        val minute = settings.allDayReminderMinute.first()
+        app.metanotes.data.DefaultReminders(settings.defaultReminders.first(), java.time.LocalTime.of(minute / 60, minute % 60))
+    }
+
     @Provides
     fun timeZone(): app.metanotes.data.TimeZoneSource = app.metanotes.data.TimeZoneSource { java.time.ZoneId.systemDefault() }
 

@@ -249,6 +249,10 @@
     <string name="reminder_15_min">15 minutes before</string>
     <string name="reminder_1_hour">1 hour before</string>
     <string name="reminder_day_before">Day before at %1$s</string>
+    <string name="reminder_1_day">1 day before</string>
+    <string name="reminder_3_days">3 days before</string>
+    <string name="reminder_1_week">1 week before</string>
+    <string name="reminder_2_weeks">2 weeks before</string>
     <string name="reminder_pick">Pick date and time…</string>
     <string name="remove_reminder">Remove reminder</string>
     <string name="add_reminder">Add reminder</string>
@@ -263,6 +267,13 @@
     <string name="later_hour">In 1 hour</string>
     <string name="later_evening">This evening at %1$s</string>
     <string name="later_tomorrow">Tomorrow at %1$s</string>
+    <string name="setting_default_reminders">Default reminders</string>
+    <string name="setting_default_reminders_help">Added when a task gets a due date. You can still change them in the task.</string>
+    <string name="setting_default_reminders_none">None</string>
+    <plurals name="setting_default_reminders_count">
+        <item quantity="one">%1$d reminder</item>
+        <item quantity="other">%1$d reminders</item>
+    </plurals>
     <string name="setting_all_day_time">All-day reminder time</string>
     <string name="setting_notifications">Notifications</string>
     <string name="setting_exact_alarms">Exact alarms</string>

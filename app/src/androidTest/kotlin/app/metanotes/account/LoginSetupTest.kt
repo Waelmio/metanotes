@@ -30,10 +30,11 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -80,7 +81,8 @@ class LoginSetupTest {
     @After fun tearDown() {
         WorkManager.getInstance(context).cancelUniqueWork(SyncScheduler.SOON)
         WorkManager.getInstance(context).cancelUniqueWork(SyncScheduler.PERIODIC)
-        scope.cancel()
+        // The sync that Start began still uses the database: wait until it has stopped.
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         db.close()
         server.close()
         dir.deleteRecursively()

@@ -6,10 +6,13 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.Reminders.Preset
+import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
+import app.metanotes.data.DefaultReminders
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.TimeZoneSource
@@ -25,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -100,6 +104,38 @@ class ReminderSchedulerTest {
         val before = db.tasks().get(soon)!!
         scheduler.run()
         assertEquals(before, db.tasks().get(soon))
+    }
+
+    @Test
+    fun defaultRemindersComeWithTheFirstDueDateOnly() = runTest {
+        settings.setDefaultReminders(setOf(Preset.AT_DUE, Preset.DAY_1))
+        assertEquals(setOf(Preset.AT_DUE, Preset.DAY_1), settings.defaultReminders.first())
+        val withDefaults = TasksRepository(db, clock, zone = TimeZoneSource { zone }, defaultReminders = { DefaultReminders(settings.defaultReminders.first()) })
+        fun at(s: String) = TaskTime.At(LocalDateTime.ofInstant(Instant.parse(s), ZoneOffset.UTC), TaskTime.Zone.Utc)
+        suspend fun alarms(id: Long) = VTodo.parse(db.tasks().get(id)!!.ics, zone)!!.alarms.size
+
+        val quick = withDefaults.add(listId, "Quick add", at("2026-12-20T10:00:00Z"))!!
+        assertEquals(2, alarms(quick))
+        assertTrue(db.tasks().get(quick)!!.hasAlarms)
+
+        // No date, no reminder; then a date from the task's page. It is due in an hour: only "At due time" is still to come.
+        val page = withDefaults.add(listId, "Page")!!
+        assertEquals(0, alarms(page))
+        withDefaults.editDates(page) { ICalEdit.due(it, at("2026-12-14T17:00:00Z")) }
+        assertEquals(1, alarms(page))
+        // Removed by hand: another date doesn't bring it back.
+        withDefaults.edit(page) { ICalEdit.removeAlarm(it, 0) }
+        withDefaults.editDates(page) { ICalEdit.due(it, at("2026-12-21T17:00:00Z")) }
+        assertEquals(0, alarms(page))
+
+        // A repeating task has the one for yesterday too, for its next dates: it must not ring now.
+        val weekly = withDefaults.add(listId, "Weekly", at("2026-12-14T18:00:00Z"), repeat = Repeats.Rule("WEEKLY"))!!
+        assertEquals(2, alarms(weekly))
+        scheduler.run()
+        assertTrue(weekly !in notifier.showing())
+        now = Instant.parse("2026-12-14T18:00:00Z").toEpochMilli()
+        scheduler.run()
+        assertTrue(weekly in notifier.showing() || !notifier.enabled())
     }
 
     @Test

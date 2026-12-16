@@ -102,12 +102,10 @@ class ManageListsViewModel @Inject constructor(
         if (shown || l.id != ui.value.defaultId) repo.setHidden(l, !shown)
     }
 
-    /** After a drag: the new order, first to last. */
+    /** After a drag: the new order, first to last. Saved on the phone at once, sent with the next sync. */
     fun reorder(ids: List<Long>) = ui.value.account?.let { a ->
-        // With no default chosen the first list is the default: moving lists must not change it.
-        val shownDefault = ui.value.defaultId
-        run {
-            if (shownDefault != null && settings.defaultTaskList.first() != shownDefault) settings.setDefaultTaskList(shownDefault)
+        viewModelScope.launch {
+            settings.keepDefaultList(ui.value.defaultId)
             repo.reorder(a.id, ids)
         }
     }

@@ -214,6 +214,8 @@ data class TaskListEntity(
     @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
     /** Shown again just now: the reminders that came due while it was hidden ring at the next planning, which clears this. */
     @ColumnInfo(defaultValue = "0") val ringMissed: Boolean = false,
+    /** [serverOrder] was changed on this phone and the server hasn't got it yet: until then the phone's order counts. Changed only by `setOrder` and `orderSent`. */
+    @ColumnInfo(defaultValue = "0") val orderWaiting: Boolean = false,
 )
 
 /**

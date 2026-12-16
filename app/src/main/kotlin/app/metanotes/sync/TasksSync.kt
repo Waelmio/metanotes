@@ -113,6 +113,7 @@ class TasksSync @Inject constructor(
                     return@withLock false
                 }
                 updateLists(remote)
+                sendOrder()
                 true
             }
             if (!read) return
@@ -144,11 +145,29 @@ class TasksSync @Inject constructor(
                     lists.insert(TaskListEntity(accountId = accountId, href = r.href, name = r.name, color = r.color, serverOrder = r.order, writable = r.writable, sharedBy = r.sharedBy))
                     changed++
                 } else {
-                    val fresh = old.copy(name = r.name, color = r.color, serverOrder = r.order, writable = r.writable, sharedBy = r.sharedBy)
+                    val fresh = old.copy(name = r.name, color = r.color, serverOrder = if (old.orderWaiting) old.serverOrder else r.order, writable = r.writable, sharedBy = r.sharedBy)
                     if (fresh != old) { lists.update(fresh); changed++ }
                 }
             }
             for (l in phone) if (l.href != null && wanted.none { it.href == l.href }) listRemoved(l)
+        }
+
+        /**
+         * The order of the lists chosen on this phone. A list the server doesn't let the user place (someone else's, on
+         * some servers) keeps its place on this phone, and is tried again each time.
+         */
+        private suspend fun sendOrder() {
+            for (l in lists.all(accountId)) {
+                val href = l.href ?: continue
+                val order = l.serverOrder ?: continue
+                if (!l.orderWaiting) continue
+                try {
+                    backend.updateList(href, order = order)
+                    lists.orderSent(l.id, order)
+                } catch (e: BackendException) {
+                    if (stopsTheRun(e)) throw e
+                }
+            }
         }
 
         private suspend fun listRemoved(l: TaskListEntity) {

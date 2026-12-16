@@ -119,6 +119,13 @@ class TaskViewsTest {
     }
 
     /** Quick add's button says it in full words; the lists keep the short ones. */
+    @Test fun hiddenListsKeepTheirPlacesWhenTheOthersMove() {
+        assertEquals(listOf(3L, 9L, 1L, 2L), TaskViews.reorderShown(listOf(1, 9, 2, 3), shown = listOf(3, 1, 2)))
+        assertEquals(listOf(2L, 1L), TaskViews.reorderShown(listOf(1, 2), shown = listOf(2, 1)))
+        // A list deleted meanwhile, and one that is new.
+        assertEquals(listOf(2L, 1L, 5L), TaskViews.reorderShown(listOf(1, 2, 5), shown = listOf(2, 7, 1)))
+    }
+
     @Test fun fullLabels() {
         val en = Locale.UK
         fun full(due: Long, minute: Int? = null) = DueText.label(due, minute, today, true, locale = en, full = true)

@@ -8,6 +8,7 @@ import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.QuickAddSuggestions
+import app.metanotes.data.TaskListsRepository
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -76,6 +78,7 @@ data class TasksUi(
 class TasksViewModel @Inject constructor(
     notesRepo: NotesRepository,
     private val repo: TasksRepository,
+    private val taskLists: TaskListsRepository,
     private val settings: AppSettings,
     private val scheduler: SyncScheduler,
     private val ticks: TaskTicks,
@@ -117,6 +120,15 @@ class TasksViewModel @Inject constructor(
     fun showList(id: Long) {
         showCompleted.value = false
         viewModelScope.launch { settings.setShownTaskList(id) }
+    }
+
+    /** The lists shown were dragged into this order. */
+    fun reorderLists(shown: List<Long>) = ui.value.account?.let { a ->
+        appScope.launch {
+            settings.keepDefaultList(ui.value.defaultList?.id)
+            val all = TaskViews.sortLists(repo.lists(a.id).first()).map { it.id }
+            taskLists.reorder(a.id, TaskViews.reorderShown(all, shown))
+        }
     }
 
     fun toggleHigh() = filter.value.let { filter.value = it.copy(highOnly = !it.highOnly) }

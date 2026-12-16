@@ -54,6 +54,7 @@ class TaskListsRepositoryTest {
     private lateinit var sync: NotesSync
     private var accountId = 0L
     private var offline = false
+    private var refuseOrder = false
 
     @Before
     fun setUp() = runTest {
@@ -82,7 +83,11 @@ class TaskListsRepositoryTest {
 
     private fun backend(): TasksBackend {
         if (offline) throw BackendException.Unreachable(IOException("offline"))
-        return CalDavTasks(client, server.apiUrl, FakeServer.DEFAULT_USER, FakeServer.DEFAULT_PASSWORD)
+        val b = CalDavTasks(client, server.apiUrl, FakeServer.DEFAULT_USER, FakeServer.DEFAULT_PASSWORD)
+        if (!refuseOrder) return b
+        return object : TasksBackend by b {
+            override suspend fun updateList(href: String, name: String?, color: String?, order: Int?) = throw BackendException.NotWritable()
+        }
     }
 
     private suspend fun syncOk() = sync.sync().also { assertFalse("sync failed: $it", it is SyncResult.Failed) }
@@ -111,7 +116,7 @@ class TaskListsRepositoryTest {
         // New name, colour and order, made with a row read before it was hidden: it stays hidden.
         assertEquals(ListChange.Done, lists.rename(home, "House"))
         assertEquals(ListChange.Done, lists.recolor(home, "#2E7D32"))
-        assertEquals(ListChange.Done, lists.reorder(accountId, db.taskLists().all(accountId).map { it.id }.reversed()))
+        lists.reorder(accountId, db.taskLists().all(accountId).map { it.id }.reversed())
         syncOk()
         db.taskLists().update(home.copy(name = "House"))
         assertTrue(list("House").hidden)
@@ -182,10 +187,10 @@ class TaskListsRepositoryTest {
         val ids = db.taskLists().all(accountId).sortedBy { it.serverOrder }.map { it.id }.toMutableList()
         ids.remove(work.id)
         ids.add(0, work.id)
-        assertEquals(ListChange.Done, lists.reorder(accountId, ids))
-        assertEquals(0, store.list("work")!!.order)
-        assertEquals(0, list("Job").serverOrder)
+        lists.reorder(accountId, ids)
+        assertEquals("on the phone at once", 0, list("Job").serverOrder)
         syncOk()
+        assertEquals("on the server with the next sync", 0, store.list("work")!!.order)
         assertEquals(listOf("Job"), db.taskLists().all(accountId).filter { it.serverOrder == 0 }.map { it.name })
         // Delete: the calendar goes to the server's trash, and the list and its tasks leave the phone.
         val job = list("Job")
@@ -231,6 +236,47 @@ class TaskListsRepositoryTest {
         assertEquals("Club (shared, read-only)", list("Club (shared, read-only)").name)
     }
 
+    private suspend fun names() = app.metanotes.ui.tasks.TaskViews.sortLists(db.taskLists().all(accountId)).map { it.name }
+
+    @Test
+    fun theOrderIsKeptOfflineAndSentLater() = runTest {
+        syncOk()
+        val before = names()
+        val wanted = before.reversed()
+        val byName = db.taskLists().all(accountId).associateBy { it.name }
+        offline = true
+        lists.reorder(accountId, wanted.map { byName[it]!!.id })
+        assertEquals(wanted, names())
+        offline = false
+        // Meanwhile the order also changed on the server: the one chosen here wins, once.
+        val work = byName["Work"]!!
+        store.updateList("work", null, null, 77)
+        syncOk()
+        assertEquals(wanted, names())
+        assertEquals(wanted.indexOf("Work"), store.list("work")!!.order)
+        assertFalse(db.taskLists().get(work.id)!!.orderWaiting)
+        // From then on the server's order counts again.
+        store.updateList("work", null, null, 99)
+        syncOk()
+        assertEquals("Work", names().last())
+    }
+
+    @Test
+    fun aListTheServerDoesNotLetMoveStaysWhereItWasPutHere() = runTest {
+        syncOk()
+        refuseOrder = true
+        val club = list("Club (shared, read-only)")
+        lists.reorder(accountId, listOf(club.id) + db.taskLists().all(accountId).map { it.id }.filter { it != club.id })
+        syncOk()
+        syncOk()
+        assertEquals(club.name, names().first())
+        assertTrue(list(club.name).orderWaiting)
+        // Nextcloud does let a shared list be placed.
+        refuseOrder = false
+        syncOk()
+        assertEquals(0, store.list("shared")!!.order)
+    }
+
     @Test
     fun deletingSaysWhatWasNotSent() = runTest {
         syncOk()
@@ -258,7 +304,8 @@ class TaskListsRepositoryTest {
         assertEquals(ListChange.Done, lists.rename(shopping, "Shops"))
         assertEquals(ListChange.Done, lists.recolor(list("Shops"), "#00897B"))
         assertEquals("#00897B", list("Shops").color)
-        assertEquals(ListChange.Done, lists.reorder(accountId, listOf(shopping.id, list("Inbox").id)))
+        lists.reorder(accountId, listOf(shopping.id, list("Inbox").id))
+        assertFalse(list("Shops").orderWaiting)
         assertEquals(0, list("Shops").serverOrder)
         assertEquals(1, list("Inbox").serverOrder)
         tasks.add(shopping.id, "Bread")

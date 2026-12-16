@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,7 +76,11 @@ import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.home.keepsSideSwipes
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /** Colour of a list's dot: the server's colour, or grey. */
 fun listColor(l: TaskListEntity?): Color =
@@ -233,8 +240,42 @@ private fun ListsView(
     val words = dueWords()
     Column(Modifier.fillMaxSize()) {
         val chips = rememberLazyListState()
+        // The order shown while a list is dragged and until it is saved; otherwise the saved one.
+        val saved = ui.lists.map { it.id }
+        var order by remember { mutableStateOf(saved) }
+        var moving by remember { mutableStateOf(false) }
+        if (!moving && order != saved) order = saved
+        val byId = ui.lists.associateBy { it.id }
+        val scope = rememberCoroutineScope()
+        val haptics = LocalHapticFeedback.current
+        val reorder = rememberReorderableLazyListState(chips) { from, to ->
+            val i = order.indexOf(from.key)
+            val j = order.indexOf(to.key)
+            if (i >= 0 && j >= 0) order = order.toMutableList().apply { add(j, removeAt(i)) }
+        }
         LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(ui.lists, key = { it.id }) { l -> ListChip(l, l.id == shown.id) { vm.showList(l.id) } }
+            items(order.mapNotNull { byId[it] }, key = { it.id }) { l ->
+                // Hold a list, then drag it to its place. Lists kept from the server always come last.
+                ReorderableItem(reorder, key = l.id, enabled = l.keptFrom == null) { dragging ->
+                    Surface(
+                        color = if (dragging) c.surfaceVariant else c.background,
+                        shape = RoundedCornerShape(17.dp),
+                        shadowElevation = if (dragging) 6.dp else 0.dp,
+                        modifier = Modifier.longPressDraggableHandle(
+                            enabled = l.keptFrom == null && ui.lists.size > 1,
+                            onDragStarted = { moving = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            onDragStopped = {
+                                val wanted = order
+                                scope.launch {
+                                    vm.reorderLists(wanted)?.join()
+                                    withTimeoutOrNull(300) { vm.ui.first { u -> u.lists.map { it.id } == wanted } }
+                                    moving = false
+                                }
+                            },
+                        ),
+                    ) { ListChip(l, l.id == shown.id) { vm.showList(l.id) } }
+                }
+            }
             item(key = "manage") { ManageChip(onManageLists) }
         }
         PullToSync(enabled = ui.server, Modifier.weight(1f)) {

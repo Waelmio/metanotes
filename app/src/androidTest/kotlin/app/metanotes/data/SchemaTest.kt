@@ -115,8 +115,10 @@ class SchemaTest {
         helper.runMigrationsAndValidate("schema-test-6.db", 6, true).close()
         helper.runMigrationsAndValidate("schema-test-6.db", 7, true).close()
         // 8 adds "Keep reminding": empty for every task.
-        helper.runMigrationsAndValidate("schema-test-6.db", 8, true).use { db ->
-            db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden + ringMissed FROM task_lists ORDER BY id").use { c ->
+        helper.runMigrationsAndValidate("schema-test-6.db", 8, true).close()
+        // 9 adds "this order is not sent yet": 0 for every list.
+        helper.runMigrationsAndValidate("schema-test-6.db", 9, true).use { db ->
+            db.query("SELECT href, name, color, serverOrder, syncToken, sharedBy, hidden + ringMissed + orderWaiting FROM task_lists ORDER BY id").use { c ->
                 org.junit.Assert.assertEquals(2, c.count)
                 org.junit.Assert.assertTrue(c.moveToFirst())
                 org.junit.Assert.assertEquals(listOf("/a/", "Home", "#2E7D32", "3", "tok", "Sam", "0"), (0..6).map { c.getString(it) })

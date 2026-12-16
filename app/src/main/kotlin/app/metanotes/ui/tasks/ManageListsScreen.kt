@@ -118,7 +118,7 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
         }
     }
 
-    // The order shown while dragging and until the server answered; otherwise the saved one.
+    // The order shown while dragging and until it is saved; otherwise the saved one.
     var order by remember { mutableStateOf(ui.lists.map { it.id }) }
     var dragging by remember { mutableStateOf(false) }
     if (!dragging && order != ui.lists.map { it.id }) order = ui.lists.map { it.id }
@@ -128,7 +128,7 @@ fun ManageListsScreen(onBack: () -> Unit, vm: ManageListsViewModel = hiltViewMod
         scope.launch {
             dragging = true
             vm.reorder(wanted)?.join()
-            // Saved: wait for the page's lists to follow. Refused or offline: back to the old order (the message says why).
+            // Wait for the page's lists to follow.
             withTimeoutOrNull(300) { vm.ui.first { u -> u.lists.map { it.id } == wanted } }
             dragging = false
         }

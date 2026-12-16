@@ -2,6 +2,7 @@ package app.metanotes.data
 
 import androidx.room.withTransaction
 import app.metanotes.backend.ical.ICalEdit
+import app.metanotes.backend.ical.Reminders
 import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskMerge
 import app.metanotes.backend.ical.TaskTime
@@ -19,6 +20,7 @@ import app.metanotes.tasks.TaskFields
 import app.metanotes.tasks.with
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
@@ -38,6 +40,7 @@ class TasksRepository @Inject constructor(
     private val syncRequests: SyncRequests = SyncRequests { },
     private val zone: TimeZoneSource = TimeZoneSource { ZoneId.systemDefault() },
     private val holds: TaskDeleteHolds = TaskDeleteHolds { false },
+    private val defaultReminders: DefaultReminderSource = DefaultReminderSource { DefaultReminders() },
 ) {
     private val lists = db.taskLists()
     private val tasks = db.tasks()
@@ -93,7 +96,7 @@ class TasksRepository @Inject constructor(
 
     /**
      * Adds a task to [listId] and returns its id; null if the list is read-only or gone. [due] in the form to
-     * write (choice 15: new due times in UTC, all-day as a date).
+     * write (choice 15: new due times in UTC, all-day as a date). With a due date it gets the default reminders.
      */
     suspend fun add(
         listId: Long,
@@ -103,9 +106,18 @@ class TasksRepository @Inject constructor(
         priority: Int = 0,
         parentUid: String? = null,
         repeat: Repeats.Rule? = null,
-    ): Long? = db.withTransaction {
-        val list = lists.get(listId) ?: return@withTransaction null
-        if (!list.writable) return@withTransaction null
+    ): Long? {
+        val defaults = defaultReminders.now()
+        val id = db.withTransaction { insideAdd(listId, title, due, tags, priority, parentUid, repeat, defaults) }
+        if (id != null) changed(listId)
+        return id
+    }
+
+    private suspend fun insideAdd(
+        listId: Long, title: String, due: TaskTime?, tags: List<String>, priority: Int, parentUid: String?, repeat: Repeats.Rule?, defaults: DefaultReminders,
+    ): Long? {
+        val list = lists.get(listId) ?: return null
+        if (!list.writable) return null
         val now = clock.now()
         var ics = ICalEdit.newTask(title.trim(), Instant.ofEpochMilli(now), UUID.randomUUID().toString())
         if (due != null) ics = ICalEdit.due(ics, due)
@@ -113,10 +125,28 @@ class TasksRepository @Inject constructor(
         if (tags.isNotEmpty()) ics = ICalEdit.categories(ics, tags)
         if (priority > 0) ics = ICalEdit.priority(ics, priority)
         if (parentUid != null) ics = ICalEdit.parent(ics, parentUid)
+        val own = ics
+        ics = withDefaults(ics, defaults, now)
         val f = TaskFields.of(ics, zone.zone())!!
         val state = if (list.href == null) TaskState.SYNCED else TaskState.NEW
-        tasks.insert(TaskEntity(accountId = list.accountId, listId = listId, uid = f.uid, ics = ics, state = state, summary = "", modified = now).with(f))
-    }.also { if (it != null) changed(listId) }
+        // Reminders for times already past (a repeating task's) are done with: they don't ring now.
+        return tasks.insert(TaskEntity(accountId = list.accountId, listId = listId, uid = f.uid, ics = ics, state = state, summary = "", modified = now, alarmsHandledUntil = if (ics == own) 0 else now).with(f))
+    }
+
+    private fun withDefaults(ics: String, d: DefaultReminders, now: Long): String =
+        Reminders.addDefaults(ics, d.presets, Instant.ofEpochMilli(now), zone.zone(), d.allDayTime)
+
+    /**
+     * [edit] for a change of the dates: a task that had no due date and gets its first one also gets the default
+     * reminders, unless it has reminders already. Later changes of the date leave the reminders alone.
+     */
+    suspend fun editDates(id: Long, change: (String) -> String): Boolean {
+        val defaults = defaultReminders.now()
+        val z = zone.zone()
+        fun undated(ics: String) = VTodo.parse(ics, z)?.let { it.due == null && it.alarms.isEmpty() } == true
+        if (tasks.get(id)?.let { undated(it.ics) } == true) alarmsHandledNow(id)
+        return edit(id) { old -> change(old).let { if (undated(old)) withDefaults(it, defaults, clock.now()) else it } }
+    }
 
     /**
      * Changes a task's text with [change] (an [ICalEdit] function). False if nothing changed, or the task can't
@@ -417,6 +447,13 @@ class TasksRepository @Inject constructor(
     private companion object {
         val CONFLICT_KINDS = listOf(SyncIssueKind.TWO_VERSIONS.name, SyncIssueKind.REFUSED.name)
     }
+}
+
+/** Settings → Default reminders, and the time of day for dates without a time. */
+data class DefaultReminders(val presets: Set<Reminders.Preset> = emptySet(), val allDayTime: LocalTime = LocalTime.of(9, 0))
+
+fun interface DefaultReminderSource {
+    suspend fun now(): DefaultReminders
 }
 
 /** A task as it was [before] a tick, and its text right [after] it. */

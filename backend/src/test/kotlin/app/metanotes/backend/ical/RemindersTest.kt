@@ -39,6 +39,50 @@ class RemindersTest {
         assertEquals(Instant.parse("2026-12-13T08:00:00Z"), AlarmTimes.ringAt(v.alarms.single(), v, paris))
     }
 
+    @Test fun daysAndWeeksBeforeAreTheSameTimeOfDay() {
+        val days = listOf(Reminders.Preset.DAY_1 to 1L, Reminders.Preset.DAYS_3 to 3L, Reminders.Preset.WEEK_1 to 7L, Reminders.Preset.WEEKS_2 to 14L)
+        val eight = LocalTime.of(8, 0)
+        // Due 1 April 2026 at 18:00: the clocks in Paris change on 29 March, in between.
+        val timed = TaskTime.At(java.time.LocalDateTime.of(2026, 4, 1, 18, 0), TaskTime.Zone.Named("Europe/Paris", paris))
+        val allDay = TaskTime.Day(java.time.LocalDate.of(2026, 4, 1))
+        for ((p, n) in days) {
+            fun rings(due: TaskTime): java.time.LocalDateTime {
+                val ics = ICalEdit.addAlarm(ICalEdit.due(ICalEdit.newTask("T", Instant.EPOCH, "u"), due), Reminders.trigger(p, due, paris, nine, eight), "T")
+                val v = VTodo.parse(ics, paris)!!
+                return AlarmTimes.ringAt(v.alarms.single(), v, paris, eight)!!.atZone(paris).toLocalDateTime()
+            }
+            assertEquals(java.time.LocalDateTime.of(2026, 4, 1, 18, 0).minusDays(n), rings(timed), "$p")
+            // A day without a time: at the time for all-day tasks.
+            assertEquals(java.time.LocalDateTime.of(2026, 4, 1, 8, 0).minusDays(n), rings(allDay), "$p")
+        }
+        assertEquals("-P7D", TaskTime.writeDuration(Reminders.trigger(Reminders.Preset.WEEK_1, timed, paris, nine).offset))
+    }
+
+    private val eightOClock = LocalTime.of(8, 0)
+
+    /** When the default reminders ring that a task due at [due] gets at 12:00 on 10 December 2026. */
+    private fun defaults(due: TaskTime?, vararg presets: Reminders.Preset, edit: (String) -> String = { it }): List<String> {
+        val ics = edit(ICalEdit.newTask("T", Instant.EPOCH, "u").let { if (due == null) it else ICalEdit.due(it, due) })
+        val v = VTodo.parse(Reminders.addDefaults(ics, presets.toSet(), Instant.parse("2026-12-10T11:00:00Z"), paris, eightOClock), paris)!!
+        return v.alarms.map { AlarmTimes.ringAt(it, v, paris, eightOClock)!!.atZone(paris).toLocalDateTime().toString() }
+    }
+
+    @Test fun defaultRemindersOfATask() {
+        val timed = TaskTime.At(java.time.LocalDateTime.of(2026, 12, 14, 18, 0), TaskTime.Zone.Named("Europe/Paris", paris))
+        val allDay = TaskTime.Day(java.time.LocalDate.of(2026, 12, 14))
+        assertEquals(listOf("2026-12-14T17:00", "2026-12-11T18:00"), defaults(timed, Reminders.Preset.DAYS_3, Reminders.Preset.HOUR_1))
+        // The week before is past: left out. A repeating task keeps it, for its next dates.
+        assertEquals(listOf("2026-12-14T18:00"), defaults(timed, Reminders.Preset.AT_DUE, Reminders.Preset.WEEK_1))
+        assertEquals(listOf("2026-12-14T18:00", "2026-12-07T18:00"), defaults(timed, Reminders.Preset.AT_DUE, Reminders.Preset.WEEK_1) { ICalEdit.rrule(it, "FREQ=WEEKLY") })
+        // All-day: once at the time for all-day tasks, never around midnight.
+        assertEquals(listOf("2026-12-14T08:00"), defaults(allDay, Reminders.Preset.AT_DUE, Reminders.Preset.MINUTES_15, Reminders.Preset.HOUR_1))
+        assertEquals(listOf("2026-12-13T08:00"), defaults(allDay, Reminders.Preset.DAY_1))
+        // Nothing without a due date, without a choice, or beside a reminder that is there already.
+        assertEquals(emptyList<String>(), defaults(null, Reminders.Preset.AT_DUE))
+        assertEquals(emptyList<String>(), defaults(timed))
+        assertEquals(listOf("2026-12-14T17:30"), defaults(timed, Reminders.Preset.AT_DUE) { ICalEdit.addAlarm(it, VTodo.Trigger.Relative(Duration.ofMinutes(-30), true), "T") })
+    }
+
     @Test fun planRingsWhatCameDueAndSetsTheNext() {
         val a = task("DUE:20261214T170000Z", "TRIGGER;RELATED=END:-PT30M", "TRIGGER;RELATED=END:PT0S")
         val items = listOf(Reminders.Item(1, a, handledUntil = 0, snoozedUntil = null))

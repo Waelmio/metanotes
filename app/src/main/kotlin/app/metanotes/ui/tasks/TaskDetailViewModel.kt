@@ -134,13 +134,18 @@ class TaskDetailViewModel @AssistedInject constructor(
         appScope.launch { repo.edit(taskId, f) }
     }
 
+    /** A due date set for the first time brings the default reminders along. */
+    private fun changeDates(f: (String) -> String) {
+        appScope.launch { repo.editDates(taskId, f) }
+    }
+
     /** Settings → All-day reminder time, minutes after midnight. */
     val allDayMinute: StateFlow<Int> = settings.allDayReminderMinute.stateIn(viewModelScope, SharingStarted.Eagerly, 9 * 60)
 
     /** A reminder from the sheet (choice 17). One set for a time already past is not rung. */
     fun addReminder(p: app.metanotes.backend.ical.Reminders.Preset) {
         val due = ui.value.v?.due ?: return
-        val trigger = app.metanotes.backend.ical.Reminders.trigger(p, due, java.time.ZoneId.systemDefault(), java.time.LocalTime.of(9, 0))
+        val trigger = app.metanotes.backend.ical.Reminders.trigger(p, due, java.time.ZoneId.systemDefault(), java.time.LocalTime.of(9, 0), allDayMinute.value.let { java.time.LocalTime.of(it / 60, it % 60) })
         addAlarm(trigger)
     }
 
@@ -165,11 +170,11 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun setDone(done: Boolean) = ticks.setDone(taskId, done)
     fun setSubDone(id: Long, done: Boolean) = ticks.setDone(id, done)
     // Without any date the repeat goes too (the page says so).
-    fun setDue(t: TaskTime?) = change { Repeats.dateChanged(ICalEdit.due(it, t)) }
+    fun setDue(t: TaskTime?) = changeDates { Repeats.dateChanged(ICalEdit.due(it, t)) }
     fun setStart(t: TaskTime?) = change { Repeats.dateChanged(ICalEdit.start(it, t)) }
 
     /** The repeat sheet's choice; null: it no longer repeats. Sets or moves the due date when the rule needs it. */
-    fun setRepeat(r: Repeats.Rule?) = change { Repeats.set(it, r, LocalDate.now()) }
+    fun setRepeat(r: Repeats.Rule?) = changeDates { Repeats.set(it, r, LocalDate.now()) }
     fun setPriority(p: Int) = change { ICalEdit.priority(it, p) }
     fun setTags(tags: List<String>) = change { ICalEdit.categories(it, tags) }
 

@@ -1,5 +1,6 @@
 package app.metanotes.data
 
+import androidx.room.withTransaction
 import app.metanotes.backend.BackendException
 import app.metanotes.backend.tasks.TasksBackend
 import app.metanotes.data.db.AccountEntity
@@ -91,32 +92,19 @@ class TaskListsRepository @Inject constructor(
     suspend fun setHidden(list: TaskListEntity, hidden: Boolean) = lists.setHidden(list.id, hidden)
 
     /**
-     * New order, [ids] first to last. Each list whose place changed gets it; a place the server refuses (someone
-     * else's shared list, on some servers) is kept on the phone until the next sync and reported.
+     * New order, [ids] first to last: changed on this phone at once, also offline. The server gets it at the next sync
+     * (`calendar-order`, the place Nextcloud itself keeps the order of calendars), which starts soon.
      */
-    suspend fun reorder(accountId: Long, ids: List<Long>): ListChange {
-        val all = lists.all(accountId).associateBy { it.id }
-        val wanted = ids.mapIndexedNotNull { i, id -> all[id]?.let { it to i } }.filter { (l, i) -> l.serverOrder != i }
-        if (wanted.isEmpty()) return ListChange.Done
-        val account = db.accounts().get(accountId) ?: return ListChange.Failed("No account")
-        if (account.type != AccountType.NEXTCLOUD) {
-            for ((l, i) in wanted) lists.update(l.copy(serverOrder = i))
-            return ListChange.Done
+    suspend fun reorder(accountId: Long, ids: List<Long>) {
+        val send = db.withTransaction {
+            val all = lists.all(accountId).associateBy { it.id }
+            val wanted = ids.mapIndexedNotNull { i, id -> all[id]?.let { it to i } }
+            if (wanted.all { (l, i) -> l.serverOrder == i }) return@withTransaction false
+            // All of them, not only the ones that moved: places changed on the server meanwhile must not mix in.
+            for ((l, i) in wanted) lists.setOrder(l.id, i, waiting = l.href != null)
+            wanted.any { (l, _) -> l.href != null }
         }
-        var refused = false
-        val result = server(account) { b ->
-            for ((l, i) in wanted) {
-                if (l.href != null) {
-                    try {
-                        b.updateList(l.href, order = i)
-                    } catch (e: BackendException.NotWritable) {
-                        refused = true
-                    }
-                }
-                lists.update(l.copy(serverOrder = i))
-            }
-        }
-        return if (result == ListChange.Done && refused) ListChange.Refused else result
+        if (send) syncRequests.changed()
     }
 
     /** Deletes a list and its tasks (on the server: the whole calendar; Nextcloud keeps it in its trash bin). */

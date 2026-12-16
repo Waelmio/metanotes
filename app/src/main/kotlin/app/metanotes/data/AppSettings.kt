@@ -32,6 +32,9 @@ enum class TaskView { LISTS, BY_DATE }
 /** The order of tasks inside a list: by due date, or the one set by dragging. */
 enum class TaskOrder { DUE, MINE }
 
+/** How a task's priority shows in the lists: a label under the name, a flag in a small square, or a big flag before the name. */
+enum class PriorityLook { LABEL, SQUARE, FLAG }
+
 /** How quick add shows what it can finish: a row above the keyboard, a list under the line, the rest of the word in grey, or not at all. */
 enum class QuickAddSuggestions { ROW, LIST, GREY, OFF }
 
@@ -194,6 +197,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
 
     suspend fun setAllDayReminderMinute(minute: Int) {
         store.edit { it[allDayReminderKey] = minute.coerceIn(0, 24 * 60 - 1) }
+    }
+
+    private val priorityLookKey = stringPreferencesKey("priority_look")
+
+    /** Settings → Show priority as. */
+    val priorityLook: Flow<PriorityLook> = store.data.map { p -> p.enumOf(priorityLookKey, PriorityLook.LABEL) }
+
+    suspend fun setPriorityLook(value: PriorityLook) {
+        store.edit { it[priorityLookKey] = value.name }
     }
 
     private val suggestionsKey = stringPreferencesKey("quick_add_suggestions")

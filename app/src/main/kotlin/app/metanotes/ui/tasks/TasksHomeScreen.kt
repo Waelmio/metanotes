@@ -82,14 +82,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-/** Colour of a list's dot: the server's colour, or grey. */
-fun listColor(l: TaskListEntity?): Color =
-    l?.color?.removePrefix("#")?.take(6)?.toLongOrNull(16)?.let { Color(0xFF000000 or it) } ?: Color(0xFF7A7885)
-
-/** The list's name as the chips show it. */
-@Composable
-fun listName(l: TaskListEntity): String = l.keptFrom?.let { stringResource(R.string.kept_from, it) } ?: l.name
-
 /** The Tasks home: header with the view switch, then the Lists view or the By date view (mockup TasksA / TasksB). */
 @Composable
 fun TasksHomeScreen(
@@ -235,9 +227,7 @@ private fun ListsView(
     val shown = ui.shown ?: return
     val mine = ui.order == TaskOrder.MINE
     val view = remember(ui.rows, shown.id, mine) { TaskViews.listView(ui.rows, shown.id, if (mine) MyOrder.order else TaskViews.order) }
-    val now = vm.now()
-    val use24h = DateFormat.is24HourFormat(LocalContext.current)
-    val words = dueWords()
+    val look = rowLook(ui.today, ui.now, ui.priority)
     Column(Modifier.fillMaxSize()) {
         val chips = rememberLazyListState()
         // The order shown while a list is dragged and until it is saved; otherwise the saved one.
@@ -303,7 +293,7 @@ private fun ListsView(
                                     shadowElevation = if (dragging) 6.dp else 0.dp,
                                     modifier = if (mine && shown.writable && !item.row.done) with(drag) { dragged(item) } else Modifier,
                                 ) {
-                                    TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, onChevron = { vm.toggleSubtasks(item.row) })
+                                    TaskLine(item, null, look, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, Modifier.padding(start = (24 * item.depth.coerceAtMost(2)).dp), onFold = { vm.toggleSubtasks(item.row) })
                                 }
                             }
                         }
@@ -321,7 +311,7 @@ private fun ListsView(
                         if (showCompleted) items(view.completed, key = { "done-${it.row.id}" }) { item ->
                             SwipeableTask(done = true, enabled = shown.writable, onAction = { vm.swiped(item.row, it) }) {
                                 Surface(color = c.background) {
-                                    TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, false) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {})
+                                    TaskLine(item, null, look, shown.writable, onToggle = { vm.setDone(item.row.id, false) }, onOpen = { onOpenTask(item.row.id) }, faded = true)
                                 }
                             }
                         }
@@ -420,9 +410,8 @@ private fun ByDateView(ui: TasksUi, filter: DateFilter, vm: TasksViewModel, onOp
 private fun DateList(ui: TasksUi, sections: List<DateSection>, vm: TasksViewModel, onOpenTask: (Long) -> Unit) {
     val c = MaterialTheme.colorScheme
     val lists = remember(ui.lists) { ui.lists.associateBy { it.id } }
-    val now = vm.now()
-    val use24h = DateFormat.is24HourFormat(LocalContext.current)
-    val words = dueWords()
+    val look = rowLook(ui.today, ui.now, ui.priority)
+    val words = look.words
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
         for (s in sections) {
             item(key = "h-${s.group}") {
@@ -435,7 +424,7 @@ private fun DateList(ui: TasksUi, sections: List<DateSection>, vm: TasksViewMode
                 }
                 Text(
                     label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = if (s.group == DateGroup.OVERDUE) LocalExtraColors.current.attention else c.onSurfaceVariant,
+                    color = if (s.group == DateGroup.OVERDUE) c.error else c.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp),
                 )
             }
@@ -444,7 +433,7 @@ private fun DateList(ui: TasksUi, sections: List<DateSection>, vm: TasksViewMode
                 val writable = list?.writable != false
                 SwipeableTask(item.row.done, enabled = writable, onAction = { vm.swiped(item.row, it) }) {
                     Surface(color = c.background) {
-                        TaskLine(item, list, ui.today, now, use24h, words, writable, onToggle = { vm.setDone(item.row.id, true) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {}, dateGroup = s.group)
+                        TaskLine(item, list, look, writable, onToggle = { vm.setDone(item.row.id, true) }, onOpen = { onOpenTask(item.row.id) }, dateGroup = s.group)
                     }
                 }
             }
@@ -465,127 +454,6 @@ private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
             .then(if (on) Modifier.background(c.primaryContainer) else Modifier.border(1.dp, c.outlineVariant, shape))
             .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     )
-}
-
-// ---- One task ----
-
-@Composable
-fun dueWords() = DueWords(stringResource(R.string.today), stringResource(R.string.tomorrow), stringResource(R.string.yesterday))
-
-/**
- * One task row: done circle in its priority's colour, title, and a line with due, bell, subtasks count and tags.
- * With [list] (By date) the line starts with the list's dot and name, and the due shows only its time when the
- * group already says the day.
- */
-@Composable
-fun TaskLine(
-    item: TaskItem,
-    list: TaskListEntity?,
-    today: LocalDate,
-    now: Long,
-    use24h: Boolean,
-    words: DueWords,
-    writable: Boolean,
-    onToggle: () -> Unit,
-    onOpen: () -> Unit,
-    onChevron: () -> Unit,
-    dateGroup: DateGroup? = null,
-) {
-    val c = MaterialTheme.colorScheme
-    val extra = LocalExtraColors.current
-    val r = item.row
-    val sub = item.depth > 0
-    Row(Modifier.fillMaxWidth().padding(start = (6 + 32 * item.depth.coerceAtMost(2)).dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DoneCircle(r.done, r.priority, writable, onToggle)
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
-            Text(
-                r.summary.ifBlank { stringResource(R.string.untitled) },
-                fontSize = if (sub) 15.sp else 16.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 21.sp,
-                color = if (r.done) c.onSurfaceVariant else c.onSurface,
-                textDecoration = if (r.done) TextDecoration.LineThrough else null,
-            )
-            val late = DueText.late(r, today, now)
-            val dueText = r.dueDay?.let { d ->
-                if (dateGroup == DateGroup.TODAY || dateGroup == DateGroup.TOMORROW) r.dueMinute?.let { DueText.time(it, use24h) }
-                else DueText.label(d, r.dueMinute, today, use24h, words)
-            }
-            val tags = TaskViews.tagsOf(r)
-            if (list != null || dueText != null || r.hasAlarms || item.subsTotal > 0 || tags.isNotEmpty() || r.inConflict || r.repeats || item.doneParent != null) {
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (list != null) {
-                        Box(Modifier.size(8.dp).background(listColor(list), CircleShape))
-                        Text(listName(list), fontSize = 13.sp, color = c.onSurfaceVariant, maxLines = 1)
-                    }
-                    if (dueText != null) {
-                        Text(dueText, fontSize = 13.sp, fontWeight = if (late) FontWeight.Bold else FontWeight.SemiBold, color = if (late) extra.attention else c.onSurfaceVariant)
-                    }
-                    if (r.hasAlarms) Icon(painterResource(R.drawable.ic_bell), stringResource(R.string.has_reminder), Modifier.size(15.dp), tint = c.onSurfaceVariant)
-                    if (item.subsTotal > 0) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_subtask), null, Modifier.size(15.dp), tint = c.onSurfaceVariant)
-                            Text(stringResource(R.string.subtasks_count, item.subsDone, item.subsTotal), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 3.dp))
-                        }
-                    }
-                    item.doneParent?.let { p ->
-                        Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = 13.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    }
-                    if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (r.inConflict) Icon(painterResource(R.drawable.ic_warning), stringResource(R.string.conflict_mark), Modifier.size(15.dp), tint = extra.attention)
-                }
-            }
-        }
-        if (item.subsTotal > 0 && list == null && !r.done) {
-            IconButton(onClick = onChevron, enabled = writable) {
-                Icon(
-                    painterResource(if (r.hideSubtasks) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up),
-                    stringResource(R.string.show_hide_subtasks),
-                    tint = c.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** The round tick box: filled with a check when done, otherwise a ring in the priority's colour (choice 13). */
-@Composable
-fun DoneCircle(isDone: Boolean, priority: Int, enabled: Boolean, onToggle: () -> Unit, size: Int = 22) {
-    val c = MaterialTheme.colorScheme
-    val extra = LocalExtraColors.current
-    val label = stringResource(if (isDone) R.string.mark_not_done else R.string.mark_done)
-    val ring = when (TaskViews.band(priority)) {
-        TaskViews.Band.HIGH -> extra.attention
-        TaskViews.Band.MEDIUM -> c.primary
-        else -> c.onSurfaceVariant
-    }
-    val fill = when (TaskViews.band(priority)) {
-        TaskViews.Band.HIGH -> extra.attention.copy(alpha = 0.14f)
-        TaskViews.Band.MEDIUM -> c.primary.copy(alpha = 0.12f)
-        else -> Color.Transparent
-    }
-    val check = c.onPrimary
-    val done = c.primary
-    Box(
-        Modifier.size(44.dp).clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = label, onClick = onToggle).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(size.dp)) {
-            val rad = this.size.minDimension / 2
-            if (isDone) {
-                drawCircle(done, rad)
-                val p = Path().apply {
-                    moveTo(this@Canvas.size.width * 0.30f, this@Canvas.size.height * 0.51f)
-                    lineTo(this@Canvas.size.width * 0.43f, this@Canvas.size.height * 0.65f)
-                    lineTo(this@Canvas.size.width * 0.71f, this@Canvas.size.height * 0.37f)
-                }
-                drawPath(p, check, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round))
-            } else {
-                drawCircle(fill, rad)
-                drawCircle(ring, rad - 1.dp.toPx(), center = Offset(this.size.width / 2, this.size.height / 2), style = Stroke(2.dp.toPx()))
-            }
-        }
-    }
 }
 
 // ---- Empty states ----

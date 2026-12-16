@@ -36,6 +36,7 @@ import androidx.lifecycle.viewModelScope
 import app.metanotes.R
 import app.metanotes.backend.ical.Reminders
 import app.metanotes.data.AppSettings
+import app.metanotes.data.PriorityLook
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
@@ -87,6 +88,8 @@ class TasksSettingsViewModel @Inject constructor(
     fun setKeepReminding(on: Boolean) = appScope.launch { reminders.setKeepReminding(on) }
     val suggestions: StateFlow<QuickAddSuggestions> = settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
     fun setSuggestions(s: QuickAddSuggestions) = viewModelScope.launch { settings.setQuickAddSuggestions(s) }
+    val priorityLook: StateFlow<PriorityLook> = settings.priorityLook.stateIn(viewModelScope, SharingStarted.Eagerly, PriorityLook.LABEL)
+    fun setPriorityLook(p: PriorityLook) = viewModelScope.launch { settings.setPriorityLook(p) }
     fun canRingExactly() = reminders.canRingExactly()
     fun notificationsOn() = notifier.enabled()
 
@@ -143,6 +146,24 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
         SettingRow(onClick = { dialog = "list" }) {
             Label(stringResource(R.string.settings_default_list), null, Modifier.weight(1f))
             Value(listName(current))
+        }
+    }
+    val priorityLook by vm.priorityLook.collectAsStateWithLifecycle()
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) {
+        Label(stringResource(R.string.setting_priority_look), null, Modifier)
+        Segmented(
+            listOf(stringResource(R.string.priority_look_label), stringResource(R.string.priority_look_square), stringResource(R.string.priority_look_flag)),
+            priorityLook.ordinal,
+            wide = true,
+        ) { vm.setPriorityLook(PriorityLook.entries[it]) }
+        // What it looks like, as there are three to choose from.
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (b in listOf(TaskViews.Band.HIGH, TaskViews.Band.MEDIUM, TaskViews.Band.LOW)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (priorityLook == PriorityLook.FLAG && b != TaskViews.Band.LOW) app.metanotes.ui.tasks.PriorityFlag(b, 19.dp, Modifier.padding(end = 6.dp))
+                    app.metanotes.ui.tasks.PriorityMark(b, priorityLook)
+                }
+            }
         }
     }
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()

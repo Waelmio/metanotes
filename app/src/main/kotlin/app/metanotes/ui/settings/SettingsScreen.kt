@@ -415,10 +415,11 @@ internal fun Value(text: String) {
 
 /** Two or three joined buttons, one chosen (the mockup's Grid | List). */
 @Composable
-internal fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun Segmented(options: List<String>, selected: Int, wide: Boolean = false, onSelect: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
-    Row(Modifier.padding(start = 12.dp).clip(shape).border(1.dp, c.outlineVariant, shape)) {
+    // [wide]: over the full width under its title, each choice as wide as the others.
+    Row((if (wide) Modifier.fillMaxWidth().padding(top = 8.dp) else Modifier.padding(start = 12.dp)).clip(shape).border(1.dp, c.outlineVariant, shape)) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Text(
@@ -426,10 +427,11 @@ internal fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> 
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (on) c.primary else c.onSurface,
-                modifier = Modifier
+                textAlign = if (wide) androidx.compose.ui.text.style.TextAlign.Center else null,
+                modifier = (if (wide) Modifier.weight(1f) else Modifier)
                     .then(if (on) Modifier.background(c.primaryContainer) else Modifier)
                     .selectable(on, role = Role.RadioButton) { onSelect(i) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = if (wide) 4.dp else 14.dp, vertical = if (wide) 11.dp else 8.dp),
             )
         }
     }

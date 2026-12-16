@@ -20,6 +20,14 @@
     <string name="hide_completed">Hide completed</string>
     <string name="mark_done">Mark done</string>
     <string name="mark_not_done">Mark not done</string>
+    <string name="state_open">Not done</string>
+    <string name="state_done">Done</string>
+    <!-- For screen readers: "Overdue, Mon 14 Dec", "High priority", "1 of 3 subtasks done" -->
+    <string name="overdue_spoken">Overdue, %s</string>
+    <string name="priority_spoken">%s priority</string>
+    <string name="subtasks_done_spoken">%1$d of %2$d subtasks done</string>
+    <string name="folded">Closed</string>
+    <string name="unfolded">Open</string>
     <string name="has_reminder">Has reminder</string>
     <string name="repeats">Repeats</string>
     <string name="show_hide_subtasks">Show or hide subtasks</string>
@@ -29,8 +37,8 @@
     <string name="add_task_to">Add a task to %s</string>
     <string name="add_task">Add a task</string>
     <string name="new_task">New task</string>
-    <string name="list_read_only">Read-only</string>
-    <string name="list_read_only_add">This list is read-only</string>
+    <string name="list_read_only">View only</string>
+    <string name="list_read_only_add">This list is view only</string>
     <string name="list_on_this_phone">On this phone</string>
     <string name="kept_from">Kept from %s</string>
     <string name="conflict_mark">Changed on both sides</string>
@@ -86,6 +94,10 @@
     <string name="settings_tasks_on_help_local">Task lists on this phone</string>
     <string name="settings_default_task_view">Default task view</string>
     <string name="settings_default_list">Default list</string>
+    <string name="setting_priority_look">Show priority as</string>
+    <string name="priority_look_label">Label</string>
+    <string name="priority_look_square">Square</string>
+    <string name="priority_look_flag">Flag</string>
     <string name="setting_suggestions">Quick add suggestions</string>
     <string name="setting_suggestions_row">Above the keyboard</string>
     <string name="setting_suggestions_list">List under the line</string>
@@ -223,7 +235,7 @@
     <string name="task_conflict_text">This is the server\'s version. Yours is kept too, and differs in: %s.</string>
     <string name="use_mine">Use mine</string>
     <string name="keep_this">Keep this</string>
-    <string name="task_read_only">This task is in a read-only list: you can see it but not change it.</string>
+    <string name="task_read_only">View only: you can see this task but not change it.</string>
     <string name="task_gone">This task was deleted.</string>
     <!-- Search -->
     <string name="search_all">All</string>
@@ -310,7 +322,7 @@
     <string name="move_down">Move down</string>
     <string name="default_list">Default list</string>
     <string name="shared_by">Shared by %1$s</string>
-    <string name="read_only_lower">read only</string>
+    <string name="read_only_lower">view only</string>
     <string name="list_open">%1$d open</string>
     <string name="list_done">%1$d done</string>
     <string name="colour_n">Colour %1$d</string>
@@ -349,7 +361,7 @@
         <item quantity="one">Move task</item>
         <item quantity="other">Move %1$d tasks</item>
     </plurals>
-    <string name="move_not_possible">This task can’t be moved: one of the two lists is read-only or was removed.</string>
+    <string name="move_not_possible">This task can’t be moved: one of the two lists is view only or was removed.</string>
     <string name="move_in_conflict">This task or a subtask has two versions. Choose one first, then move it.</string>
     <string name="move_already_there">That list already has this task.</string>
 

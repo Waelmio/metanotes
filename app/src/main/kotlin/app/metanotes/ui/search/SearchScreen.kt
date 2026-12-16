@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,10 +64,15 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
-import app.metanotes.ui.tasks.DoneCircle
+import app.metanotes.data.PriorityLook
+import app.metanotes.ui.tasks.DoneBox
 import app.metanotes.ui.tasks.DueText
+import app.metanotes.ui.tasks.ListLabel
+import app.metanotes.ui.tasks.PriorityFlag
+import app.metanotes.ui.tasks.PriorityMark
+import app.metanotes.ui.tasks.StrikeText
+import app.metanotes.ui.tasks.TaskViews
 import app.metanotes.ui.tasks.dueWords
-import app.metanotes.ui.tasks.listName
 import app.metanotes.ui.common.folderLabel
 import app.metanotes.ui.home.whenText
 import app.metanotes.ui.theme.LocalExtraColors
@@ -83,6 +90,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Lo
     val favourites by vm.favouritesOnly.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val taskResults by vm.taskResults.collectAsStateWithLifecycle()
+    val priority by vm.priorityLook.collectAsStateWithLifecycle()
     val kind by vm.kind.collectAsStateWithLifecycle()
     val c = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -163,7 +171,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Lo
                     if (tasks.isNotEmpty()) {
                         item(key = "tasks-header") { Header(pluralStringResource(R.plurals.search_tasks_count, tasks.size, tasks.size)) }
                         items(tasks, key = { "task-${it.id}" }) { hit ->
-                            TaskHitRow(hit, onToggle = { vm.setDone(hit.id, !hit.done) }, onOpen = { onOpenTask(hit.id) })
+                            TaskHitRow(hit, priority, onToggle = { vm.setDone(hit.id, !hit.done) }, onOpen = { onOpenTask(hit.id) })
                         }
                     }
                 }
@@ -183,33 +191,45 @@ private fun Header(text: String) {
     )
 }
 
-/** A task found: tick circle, title with the matches marked, "List · Today". */
+/** A task found: the box, the name with the matches marked, then its priority, due date and list. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskHitRow(hit: TaskHit, onToggle: () -> Unit, onOpen: () -> Unit) {
+private fun TaskHitRow(hit: TaskHit, priority: PriorityLook, onToggle: () -> Unit, onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val mark = LocalExtraColors.current.searchMark
     val today = java.time.LocalDate.now()
     val use24h = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
-    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        DoneCircle(hit.done, hit.priority, hit.list?.writable == true, onToggle)
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 8.dp)) {
-            Text(
-                if (hit.title.text.isEmpty()) AnnotatedString(stringResource(R.string.untitled)) else marked(hit.title, mark),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (hit.done) c.onSurfaceVariant else c.onSurface,
-                textDecoration = if (hit.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val due = hit.dueDay?.let { DueText.label(it, hit.dueMinute, today, use24h, dueWords()) }
-            val late = !hit.done && hit.dueDay != null && hit.dueDay <= today.toEpochDay()
-            Row(Modifier.padding(top = 2.dp)) {
-                Text(hit.list?.let { listName(it) }.orEmpty(), fontSize = 12.sp, color = c.onSurfaceVariant)
-                if (due != null) {
-                    Text(" · ", fontSize = 12.sp, color = c.onSurfaceVariant)
-                    Text(due, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (late) LocalExtraColors.current.attention else c.onSurfaceVariant)
+    val band = TaskViews.band(hit.priority)
+    val dueAt = if (hit.dueDay != null && hit.dueMinute != null) {
+        java.time.LocalDate.ofEpochDay(hit.dueDay).atTime(hit.dueMinute / 60, hit.dueMinute % 60).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } else null
+    val late = DueText.late(hit.done, hit.dueDay, dueAt, today, System.currentTimeMillis())
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
+        DoneBox(hit.done, late, hit.list?.writable == true, onToggle)
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(top = 12.dp, bottom = 10.dp)) {
+            Row {
+                if (priority == PriorityLook.FLAG && !hit.done && (band == TaskViews.Band.HIGH || band == TaskViews.Band.MEDIUM)) {
+                    PriorityFlag(band, 19.dp, Modifier.padding(top = 2.dp, end = 6.dp))
                 }
+                StrikeText(
+                    if (hit.title.text.isEmpty()) AnnotatedString(stringResource(R.string.untitled)) else marked(hit.title, mark),
+                    done = hit.done, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp), maxLines = 2,
+                )
+            }
+            FlowRow(
+                Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                PriorityMark(band, priority, plain = hit.done)
+                hit.dueDay?.let {
+                    val due = DueText.label(it, hit.dueMinute, today, use24h, dueWords())
+                    val overdue = stringResource(R.string.overdue_spoken, due)
+                    Text(
+                        due, fontSize = 13.sp, fontWeight = if (late) FontWeight.Bold else FontWeight.Medium, color = if (late) c.error else c.onSurfaceVariant,
+                        modifier = if (late) Modifier.semantics { contentDescription = overdue } else Modifier,
+                    )
+                }
+                hit.list?.let { ListLabel(it) }
             }
         }
     }

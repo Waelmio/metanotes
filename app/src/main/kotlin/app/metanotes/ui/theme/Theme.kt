@@ -87,10 +87,31 @@ data class ExtraColors(
     val attentionSoft: Color,
     /** Behind the matched words in search results. */
     val searchMark: Color,
+    /** High priority: the filled label, and the stronger square and flag. */
+    val highLabel: Color,
+    val high: Color,
+    /** Medium priority, and the darker edge that keeps it visible on white. */
+    val medium: Color,
+    val mediumEdge: Color,
+    /** Text and flags on the priority colours. */
+    val onPriority: Color = Color(0xFF1C1B1F),
+    /** Behind a task swiped far enough: to the right (done), to the left (delete, with white). */
+    val swipeDone: Color,
+    val onSwipeDone: Color,
+    val swipeDelete: Color = Color(0xFFB3261E),
+    val dark: Boolean,
 )
 
-private val LightExtra = ExtraColors(synced = Color(0xFF2E7D32), attention = Color(0xFFC2410C), attentionSoft = Color(0xFFFDEBDD), searchMark = Color(0xFFFFE58A))
-private val DarkExtra = ExtraColors(synced = Color(0xFF81C784), attention = Color(0xFFFB923C), attentionSoft = Color(0xFF3D2716), searchMark = Color(0xFF6B5A12))
+private val LightExtra = ExtraColors(
+    synced = Color(0xFF2E7D32), attention = Color(0xFFC2410C), attentionSoft = Color(0xFFFDEBDD), searchMark = Color(0xFFFFE58A),
+    highLabel = Color(0xFFFF9A3D), high = Color(0xFFF57C00), medium = Color(0xFFF2B200), mediumEdge = Color(0xFFC99200),
+    swipeDone = Color(0xFF2E7D32), onSwipeDone = Color.White, dark = false,
+)
+private val DarkExtra = ExtraColors(
+    synced = Color(0xFF81C784), attention = Color(0xFFFB923C), attentionSoft = Color(0xFF3D2716), searchMark = Color(0xFF6B5A12),
+    highLabel = Color(0xFFFF9A3D), high = Color(0xFFFF9A3D), medium = Color(0xFFFFD24A), mediumEdge = Color(0xFFFFD24A),
+    swipeDone = Color(0xFF81C784), onSwipeDone = Color(0xFF131316), dark = true,
+)
 
 val LocalExtraColors = staticCompositionLocalOf { LightExtra }
 

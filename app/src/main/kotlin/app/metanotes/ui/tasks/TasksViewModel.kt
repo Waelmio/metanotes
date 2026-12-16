@@ -7,6 +7,7 @@ import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.PriorityLook
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskListsRepository
 import app.metanotes.data.TaskOrder
@@ -55,6 +56,15 @@ fun todayFlow(): Flow<LocalDate> = flow {
     }
 }.distinctUntilChanged()
 
+/** The moment, again at every full minute: a task due at a time gets late while the screen is open. */
+fun minuteFlow(): Flow<Long> = flow {
+    while (true) {
+        val now = System.currentTimeMillis()
+        emit(now)
+        delay(60_000 - now % 60_000)
+    }
+}
+
 /** What the Tasks home shows: [lists] and [rows] without the hidden lists. */
 data class TasksUi(
     val account: AccountEntity? = null,
@@ -65,7 +75,9 @@ data class TasksUi(
     val shown: TaskListEntity? = null,
     val defaultList: TaskListEntity? = null,
     val today: LocalDate = LocalDate.now(),
+    val now: Long = System.currentTimeMillis(),
     val order: TaskOrder = TaskOrder.DUE,
+    val priority: PriorityLook = PriorityLook.LABEL,
     val loaded: Boolean = false,
     /** Some lists are hidden (Manage lists). */
     val someHidden: Boolean = false,
@@ -95,14 +107,14 @@ class TasksViewModel @Inject constructor(
             repo.lists(a.id),
             repo.rows(a.id),
             combine(settings.taskView, settings.shownTaskList, settings.defaultTaskList, ::Triple),
-            todayFlow(),
-            settings.taskOrder,
-        ) { lists, rows, (view, shownId, defaultId), today, order ->
+            minuteFlow(),
+            combine(settings.taskOrder, settings.priorityLook, ::Pair),
+        ) { lists, rows, (view, shownId, defaultId), now, (order, priority) ->
             val sorted = TaskViews.sortLists(lists.filter { !it.hidden })
             val hidden = lists.filter { it.hidden }.map { it.id }.toSet()
             val default = TaskViews.defaultList(sorted, defaultId)
             val shown = sorted.firstOrNull { it.id == shownId } ?: default ?: sorted.firstOrNull()
-            TasksUi(a, sorted, if (hidden.isEmpty()) rows else rows.filter { it.listId !in hidden }, view, shown, default, today, order, loaded = true, someHidden = hidden.isNotEmpty())
+            TasksUi(a, sorted, if (hidden.isEmpty()) rows else rows.filter { it.listId !in hidden }, view, shown, default, Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(), now, order, priority, loaded = true, someHidden = hidden.isNotEmpty())
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TasksUi())
 
@@ -165,7 +177,4 @@ class TasksViewModel @Inject constructor(
      */
     suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, repeat: Repeats.Rule?): Long? =
         repo.add(listId, title, taskTime(date, time), tags, priority, repeat = repeat)
-
-    /** Now, in milliseconds (for "late"). */
-    fun now(): Long = Instant.now().toEpochMilli()
 }

@@ -83,8 +83,8 @@
     <string name="fail_too_old">the server\'s Notes app is too old (it needs Notes 4.1 or newer)</string>
     <string name="fail_server">unexpected answer from the server</string>
     <!-- Read-only and error notes -->
-    <string name="read_only">Read-only</string>
-    <string name="read_only_note">Read-only on the server: you can read it and mark it as a favourite, but not change it.</string>
+    <string name="read_only">View only</string>
+    <string name="read_only_note">View only: the server lets you read this note and mark it as a favourite, but not change it.</string>
     <string name="server_error">Server error</string>
     <string name="server_error_note">The server can\'t read this note right now: %1$s</string>
     <!-- Conflicts -->
@@ -96,7 +96,7 @@
     <string name="conflict_review">Review</string>
     <string name="conflict_title">Two versions of this note</string>
     <string name="conflict_intro">&lt;b>%1$s&lt;/b> was changed on the server (%2$s) while you edited it on this phone (%3$s). Both versions are saved. Nothing was overwritten.</string>
-    <string name="conflict_intro_read_only">&lt;b>%1$s&lt;/b> is read-only on the server, so your changes on this phone (%2$s) could not be saved there. Both versions are kept.</string>
+    <string name="conflict_intro_read_only">&lt;b>%1$s&lt;/b> is view only on the server, so your changes on this phone (%2$s) could not be saved there. Both versions are kept.</string>
     <string name="conflict_intro_note_gone">The note this version belongs to was deleted. Your phone\'s version (%1$s) is kept.</string>
     <string name="conflict_note_changed_since">You changed the note after the conflict, so the second version is the note as it is now.</string>
     <string name="conflict_on_phone">On this phone · %1$s</string>
@@ -145,7 +145,7 @@
     <string name="issue_locked_text">The file is locked on the server. Retrying automatically.</string>
     <string name="issue_locked_all_title">The server\'s files are locked</string>
     <string name="issue_two_versions_title">“%1$s” has two versions</string>
-    <string name="issue_read_only_title">“%1$s” is read-only on the server</string>
+    <string name="issue_read_only_title">“%1$s” is view only on the server</string>
     <string name="issue_read_only_text">Your changes could not be saved there, so they are kept as a separate version.</string>
     <string name="issue_refused_title">The server refused “%1$s”</string>
     <string name="issue_refused_text">%1$s. Retrying automatically.</string>

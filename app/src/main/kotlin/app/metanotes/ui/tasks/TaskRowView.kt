@@ -1,0 +1,355 @@
+package app.metanotes.ui.tasks
+
+import android.text.format.DateFormat
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.metanotes.R
+import app.metanotes.data.PriorityLook
+import app.metanotes.data.db.TaskListEntity
+import app.metanotes.ui.theme.LocalExtraColors
+import java.time.LocalDate
+
+/** Colour of a list's dot: the server's colour, or grey. */
+fun listColor(l: TaskListEntity?): Color = ListTint.parse(l?.color)?.let { Color(it) } ?: Color(0xFF7A7885)
+
+/** The list's colour for a stripe: as [listColor], but always visible on [surface]. */
+@Composable
+fun listStripe(l: TaskListEntity?, surface: Color = MaterialTheme.colorScheme.background): Color {
+    val own = ListTint.parse(l?.color) ?: MaterialTheme.colorScheme.outline.toArgb()
+    return Color(ListTint.stripe(own, surface.toArgb()))
+}
+
+/** The list's colour mixed into the background, behind text: [light] of it in the light theme, [dark] in the dark one. */
+@Composable
+fun listTint(l: TaskListEntity?, light: Float, dark: Float): Color {
+    val own = ListTint.parse(l?.color) ?: MaterialTheme.colorScheme.outline.toArgb()
+    return Color(ListTint.mix(own, MaterialTheme.colorScheme.background.toArgb(), if (LocalExtraColors.current.dark) dark else light))
+}
+
+/** The list's name as the screens show it. */
+@Composable
+fun listName(l: TaskListEntity): String = l.keptFrom?.let { stringResource(R.string.kept_from, it) } ?: l.name
+
+@Composable
+fun dueWords() = DueWords(stringResource(R.string.today), stringResource(R.string.tomorrow), stringResource(R.string.yesterday))
+
+/** What every task row on a screen needs to know besides its task. */
+@Immutable
+data class RowLook(val today: LocalDate, val now: Long, val use24h: Boolean, val words: DueWords, val priority: PriorityLook)
+
+@Composable
+fun rowLook(today: LocalDate, now: Long, priority: PriorityLook): RowLook =
+    RowLook(today, now, DateFormat.is24HourFormat(LocalContext.current), dueWords(), priority)
+
+/**
+ * One task row: square box, name, and a line with what is set (priority, due, reminder…). With [list] (views that mix
+ * lists) the line names the list, and the due shows only its time when the [dateGroup] already says the day.
+ * [folded] and [onFold] belong to the subtasks' button; without [onFold] there is none.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TaskLine(
+    item: TaskItem,
+    list: TaskListEntity?,
+    look: RowLook,
+    writable: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    folded: Boolean = item.row.hideSubtasks,
+    onFold: (() -> Unit)? = null,
+    dateGroup: DateGroup? = null,
+    /** Under "Completed": quieter. */
+    faded: Boolean = false,
+) {
+    val c = MaterialTheme.colorScheme
+    val r = item.row
+    val sub = item.depth > 0
+    val band = TaskViews.band(r.priority)
+    val late = DueText.late(r, look.today, look.now)
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
+        DoneBox(r.done, late, writable, onToggle, size = if (sub) 20.dp else 22.dp, faded = faded || (sub && r.done))
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(top = if (sub) 13.dp else 12.dp, bottom = 10.dp, end = 8.dp)) {
+            Row {
+                if (look.priority == PriorityLook.FLAG && !r.done && (band == TaskViews.Band.HIGH || band == TaskViews.Band.MEDIUM)) {
+                    PriorityFlag(band, 19.dp, Modifier.padding(top = 2.dp, end = 6.dp))
+                }
+                StrikeText(
+                    AnnotatedString(r.summary.ifBlank { stringResource(R.string.untitled) }),
+                    done = r.done,
+                    TextStyle(fontSize = if (sub) 15.sp else 16.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp),
+                )
+            }
+            val dueText = r.dueDay?.let { d ->
+                if (dateGroup == DateGroup.TODAY || dateGroup == DateGroup.TOMORROW) r.dueMinute?.let { DueText.time(it, look.use24h) }
+                else DueText.label(d, r.dueMinute, look.today, look.use24h, look.words)
+            }
+            val tags = TaskViews.tagsOf(r)
+            val small = 13.sp
+            if (band != TaskViews.Band.NONE || list != null || dueText != null || r.hasAlarms || tags.isNotEmpty() || r.inConflict || r.repeats || item.doneParent != null) {
+                FlowRow(
+                    Modifier.padding(top = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (band != TaskViews.Band.NONE) PriorityMark(band, look.priority, plain = r.done)
+                    if (dueText != null) {
+                        val overdue = stringResource(R.string.overdue_spoken, dueText)
+                        Text(
+                            dueText, fontSize = small, fontWeight = if (late) FontWeight.Bold else FontWeight.Medium, color = if (late) c.error else c.onSurfaceVariant,
+                            modifier = if (late) Modifier.semantics { contentDescription = overdue } else Modifier,
+                        )
+                    }
+                    if (list != null) ListLabel(list)
+                    item.doneParent?.let { p ->
+                        Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = small, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (r.hasAlarms && !r.done) Icon(painterResource(R.drawable.ic_bell), stringResource(R.string.has_reminder), Modifier.size(15.dp), tint = c.onSurfaceVariant)
+                    if (r.repeats) Icon(painterResource(R.drawable.ic_repeat), stringResource(R.string.repeats), Modifier.size(15.dp), tint = c.onSurfaceVariant)
+                    if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = small, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (r.inConflict) Icon(painterResource(R.drawable.ic_warning), stringResource(R.string.conflict_mark), Modifier.size(15.dp), tint = LocalExtraColors.current.attention)
+                }
+            }
+        }
+        if (item.subsTotal > 0 && onFold != null && !r.done) SubtasksButton(item.subsDone, item.subsTotal, folded, onFold)
+    }
+}
+
+/** "1/3" with an arrow: opens and closes a task's subtasks. */
+@Composable
+private fun SubtasksButton(done: Int, total: Int, folded: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val label = stringResource(R.string.show_hide_subtasks)
+    val count = stringResource(R.string.subtasks_done_spoken, done, total)
+    val state = stringResource(if (folded) R.string.folded else R.string.unfolded)
+    Box(
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(start = 6.dp, end = 10.dp)
+            .semantics { contentDescription = count; stateDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.background(c.surfaceContainerHigh, RoundedCornerShape(14.dp)).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(stringResource(R.string.subtasks_count, done, total), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            FoldArrow(folded, 18.dp, c.onSurface)
+        }
+    }
+}
+
+/** An arrow down, turned to the side while what it opens is closed. */
+@Composable
+fun FoldArrow(folded: Boolean, size: Dp, tint: Color) {
+    val turn by animateFloatAsState(if (folded) -90f else 0f, tween(220), label = "fold")
+    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(size).rotate(turn), tint = tint)
+}
+
+/** The list's name on a label in its colour, for views that mix lists. */
+@Composable
+fun ListLabel(list: TaskListEntity) {
+    Row(
+        Modifier.background(listTint(list, 0.18f, 0.36f), RoundedCornerShape(6.dp)).padding(start = 7.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(8.dp).background(listStripe(list, listTint(list, 0.18f, 0.36f)), CircleShape))
+        Text(listName(list), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ---- Priority ----
+
+@Composable
+fun bandName(b: TaskViews.Band): String = stringResource(
+    when (b) {
+        TaskViews.Band.HIGH -> R.string.priority_high
+        TaskViews.Band.MEDIUM -> R.string.priority_medium
+        TaskViews.Band.LOW -> R.string.priority_low
+        TaskViews.Band.NONE -> R.string.priority_none
+    },
+)
+
+/** A filled flag in the priority's colour, with a darker edge so yellow shows on white too; for Low only the outline. */
+@Composable
+fun PriorityFlag(band: TaskViews.Band, size: Dp, modifier: Modifier = Modifier) {
+    val x = LocalExtraColors.current
+    val c = MaterialTheme.colorScheme
+    Box(modifier) {
+        val fill = when (band) { TaskViews.Band.HIGH -> x.high; TaskViews.Band.MEDIUM -> x.medium; else -> null }
+        if (fill != null) Icon(painterResource(R.drawable.ic_flag_filled), null, Modifier.size(size), tint = fill)
+        Icon(painterResource(R.drawable.ic_flag), null, Modifier.size(size), tint = when (band) { TaskViews.Band.HIGH -> x.high; TaskViews.Band.MEDIUM -> x.mediumEdge; else -> c.onSurfaceVariant })
+    }
+}
+
+/** A task's priority on the row's second line, in the look chosen in Settings. [plain]: grey, for done tasks. */
+@Composable
+fun PriorityMark(band: TaskViews.Band, look: PriorityLook, plain: Boolean = false) {
+    if (band == TaskViews.Band.NONE) return
+    val c = MaterialTheme.colorScheme
+    val x = LocalExtraColors.current
+    val name = bandName(band)
+    val spoken = stringResource(R.string.priority_spoken, name)
+    val quiet = plain || band == TaskViews.Band.LOW
+    val shape = RoundedCornerShape(6.dp)
+    val say = Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }
+
+    @Composable
+    fun word(color: Color, weight: FontWeight = FontWeight.Bold) = Text(name, fontSize = 13.sp, fontWeight = weight, color = color)
+
+    @Composable
+    fun flag(filled: Boolean, color: Color) =
+        Icon(painterResource(if (filled) R.drawable.ic_flag_filled else R.drawable.ic_flag), null, Modifier.size(13.dp), tint = color)
+
+    @Composable
+    fun line(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) =
+        Row(say.then(modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) { content() }
+
+    when {
+        look == PriorityLook.SQUARE -> line(Modifier, 6.dp) {
+            val back = if (quiet) c.surfaceContainerHigh else if (band == TaskViews.Band.HIGH) x.high else x.medium
+            Box(Modifier.size(20.dp).background(back, shape), contentAlignment = Alignment.Center) {
+                flag(filled = !quiet, if (quiet) c.onSurfaceVariant else x.onPriority)
+            }
+            word(if (quiet) c.onSurfaceVariant else c.onSurface, if (quiet) FontWeight.SemiBold else FontWeight.Bold)
+        }
+        quiet -> line(Modifier, 4.dp) {
+            flag(filled = false, c.onSurfaceVariant)
+            word(c.onSurfaceVariant, FontWeight.SemiBold)
+        }
+        // The flag itself stands before the name.
+        look == PriorityLook.FLAG -> line(Modifier, 0.dp) { word(c.onSurface) }
+        band == TaskViews.Band.HIGH -> line(Modifier.background(x.highLabel, shape).padding(start = 6.dp, end = 8.dp, top = 1.dp, bottom = 1.dp), 4.dp) {
+            flag(filled = true, x.onPriority)
+            word(x.onPriority)
+        }
+        else -> line(Modifier.border(1.5.dp, x.mediumEdge, shape).padding(start = 6.dp, end = 8.dp, top = 1.dp, bottom = 1.dp), 4.dp) {
+            PriorityFlag(band, 13.dp)
+            word(c.onSurface)
+        }
+    }
+}
+
+// ---- The box and the name ----
+
+/**
+ * The square tick box: red while the task is late, filled with a tick when done (grey when [faded], under
+ * "Completed"), dashed where nothing can be changed. Ticking fills it in 200 ms (at once with animations off).
+ */
+@Composable
+fun DoneBox(isDone: Boolean, late: Boolean, enabled: Boolean, onToggle: () -> Unit, size: Dp = 22.dp, faded: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    val label = stringResource(if (isDone) R.string.mark_not_done else R.string.mark_done)
+    val state = stringResource(if (isDone) R.string.state_done else R.string.state_open)
+    val on by animateFloatAsState(if (isDone) 1f else 0f, tween(200), label = "tick")
+    val full = if (faded || !enabled) c.outline else c.primary
+    val check = if (faded || !enabled) c.surface else c.onPrimary
+    val edge = if (late) c.error else if (enabled) c.onSurfaceVariant else c.outline
+    Box(
+        Modifier.size(48.dp).clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = label, onClick = onToggle).semantics { contentDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size)) {
+            val w = this.size.width
+            val line = 2.dp.toPx()
+            val round = CornerRadius(w * 0.27f)
+            if (on < 1f) {
+                if (late) drawRoundRect(edge.copy(alpha = 0.12f), cornerRadius = round)
+                drawRoundRect(
+                    edge, Offset(line / 2, line / 2), Size(w - line, w - line), CornerRadius(w * 0.27f - line / 2),
+                    style = Stroke(line, pathEffect = if (enabled) null else PathEffect.dashPathEffect(floatArrayOf(w * 0.16f, w * 0.13f))),
+                )
+            }
+            if (on > 0f) {
+                drawRoundRect(full, cornerRadius = round, alpha = on)
+                val tick = Path().apply { moveTo(w * 0.27f, w * 0.52f); lineTo(w * 0.43f, w * 0.67f); lineTo(w * 0.74f, w * 0.34f) }
+                val part = Path()
+                PathMeasure().apply { setPath(tick, false) }.run { getSegment(0f, length * on, part, true) }
+                drawPath(part, check, style = Stroke(w * 0.115f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+/** A name that is crossed out when [done], the line drawn from its start to its end. */
+@Composable
+fun StrikeText(text: AnnotatedString, done: Boolean, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    val c = MaterialTheme.colorScheme
+    val color by animateColorAsState(if (done) c.onSurfaceVariant else c.onSurface, tween(250), label = "name")
+    val strike by animateFloatAsState(if (done) 1f else 0f, tween(280, delayMillis = if (done) 100 else 0), label = "strike")
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
+        modifier = modifier.drawWithContent {
+            drawContent()
+            val l = layout ?: return@drawWithContent
+            if (strike <= 0f) return@drawWithContent
+            var left = (0 until l.lineCount).sumOf { (l.getLineRight(it) - l.getLineLeft(it)).toDouble() }.toFloat() * strike
+            for (i in 0 until l.lineCount) {
+                val from = l.getLineLeft(i)
+                val length = minOf(left, l.getLineRight(i) - from)
+                if (length <= 0f) break
+                val y = (l.getLineTop(i) + l.getLineBottom(i)) / 2 + 1.dp.toPx()
+                drawLine(color, Offset(from, y), Offset(from + length, y), 1.5.dp.toPx())
+                left -= length
+            }
+        },
+    )
+}

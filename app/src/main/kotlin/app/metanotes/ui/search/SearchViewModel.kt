@@ -2,7 +2,9 @@ package app.metanotes.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.PriorityLook
 import app.metanotes.data.TasksRepository
 import app.metanotes.tasks.TaskTicks
 import app.metanotes.data.db.TaskListEntity
@@ -68,7 +70,10 @@ class SearchViewModel @Inject constructor(
     private val repo: NotesRepository,
     private val tasks: TasksRepository,
     private val ticks: TaskTicks,
+    settings: AppSettings,
 ) : ViewModel() {
+    val priorityLook: StateFlow<PriorityLook> = settings.priorityLook.stateIn(viewModelScope, SharingStarted.Eagerly, PriorityLook.LABEL)
+
     val query = MutableStateFlow("")
     val kind = MutableStateFlow(SearchKind.ALL)
     val folder = MutableStateFlow<FolderFilter>(FolderFilter.Any)

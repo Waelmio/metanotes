@@ -155,7 +155,7 @@ fun TaskDetailScreen(
 
                 // Done circle and title.
                 Row(Modifier.padding(start = 6.dp, end = 20.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
-                    DoneCircle(v.done, v.priority, writable, onToggle = { vm.setDone(!v.done) }, size = 26)
+                    DoneBox(v.done, DueText.late(t.done, t.dueDay, t.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setDone(!v.done) }, size = 26.dp)
                     EditableText(
                         stored = t.summary,
                         hint = stringResource(R.string.task_title_hint),
@@ -191,7 +191,7 @@ fun TaskDetailScreen(
                     if (d == null) Text(stringResource(R.string.not_set), color = c.onSurfaceVariant)
                     else Text(
                         DueText.label(d.dayHere(zone).toEpochDay(), d.timeHere(zone)?.let { it.hour * 60 + it.minute }, today, use24h, words),
-                        color = if (late) LocalExtraColors.current.attention else c.onSurface,
+                        color = if (late) c.error else c.onSurface,
                         fontWeight = if (late) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
@@ -360,7 +360,7 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, onOpenTask: (Long) -> 
     Column(Modifier.padding(start = 40.dp, end = 12.dp)) {
         for (s in ui.subtasks) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                DoneCircle(s.done, s.priority, writable, onToggle = { vm.setSubDone(s.id, !s.done) }, size = 20)
+                DoneBox(s.done, DueText.late(s.done, s.dueDay, s.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setSubDone(s.id, !s.done) }, size = 20.dp, faded = s.done)
                 Text(
                     s.summary.ifBlank { stringResource(R.string.untitled) },
                     fontSize = 15.sp,
@@ -375,7 +375,7 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, onOpenTask: (Long) -> 
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, CircleShape))
+                    Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
                     Box(Modifier.weight(1f).padding(start = 12.dp)) {
                         if (text.isEmpty()) Text(stringResource(R.string.subtask_title_hint), fontSize = 15.sp, color = c.onSurfaceVariant)
                         BasicTextField(

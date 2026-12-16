@@ -133,6 +133,11 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
     /** The lists closed on the Tasks screen (their ids); kept, so the screen comes back as it was left. */
     val foldedLists: Flow<Set<Long>> = store.data.map { p -> p[foldedListsKey].orEmpty().mapNotNull { it.toLongOrNull() }.toSet() }
 
+    /** Closes exactly these lists ("Collapse all", "Expand all"). */
+    suspend fun setFoldedLists(ids: Set<Long>) {
+        store.edit { p -> p[foldedListsKey] = ids.map { it.toString() }.toSet() }
+    }
+
     /** Opens or closes a list. Lists not in [known] (deleted ones) are forgotten. */
     suspend fun foldList(id: Long, folded: Boolean, known: Set<Long>) {
         store.edit { p ->

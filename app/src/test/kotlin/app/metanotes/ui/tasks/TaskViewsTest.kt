@@ -160,6 +160,16 @@ class TaskViewsTest {
 
     private fun list(id: Long, name: String) = app.metanotes.data.db.TaskListEntity(id = id, accountId = 1, name = name)
 
+    @Test fun onlyThePickedLists() {
+        val rows = listOf(row("A", list = 1), row("B", list = 2), row("Done", list = 2, done = true), row("Done too", list = 1, done = true))
+        val h = TaskViews.homeView(rows, listOf(list(1, "Home"), list(2, "Work"), list(3, "Empty")))
+        assertEquals(listOf("Home", "Work", "Empty"), h.only(emptySet()).sections.map { it.list.name })
+        val work = h.only(setOf(2, 3))
+        assertEquals(listOf("Work", "Empty"), work.sections.map { it.list.name })
+        assertEquals(listOf("Done"), work.completed.map { it.row.summary })
+        assertEquals("a picked list that is gone doesn't empty the screen", 3, h.only(setOf(9)).sections.size)
+    }
+
     @Test fun theMainScreenHasEveryListAndTheCompletedOnesLast() {
         val rows = listOf(
             row("Bike", list = 1), row("Pads", list = 1, parent = "Bike"), row("Cable", list = 1, parent = "Bike", done = true, completedAt = 9),

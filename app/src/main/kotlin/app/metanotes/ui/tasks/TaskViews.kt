@@ -33,6 +33,11 @@ data class HomeSection(val list: TaskListEntity, val open: List<TaskItem>, val c
 /** The main screen: every list, then all completed tasks (last done first). */
 data class HomeView(val sections: List<HomeSection>, val completed: List<TaskItem>) {
     val all: Int get() = sections.sumOf { it.count }
+
+    /** Only the [picked] lists; all of them when none is. */
+    fun only(picked: Set<Long>): HomeView =
+        if (sections.none { it.list.id in picked }) this
+        else HomeView(sections.filter { it.list.id in picked }, completed.filter { it.row.listId in picked })
 }
 
 /** The numbers on top of the main screen. A late task is only counted as late. */

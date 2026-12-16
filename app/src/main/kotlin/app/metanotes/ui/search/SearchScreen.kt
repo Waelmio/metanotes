@@ -204,7 +204,7 @@ private fun TaskHitRow(hit: TaskHit, priority: PriorityLook, onToggle: () -> Uni
         java.time.LocalDate.ofEpochDay(hit.dueDay).atTime(hit.dueMinute / 60, hit.dueMinute % 60).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     } else null
     val late = DueText.late(hit.done, hit.dueDay, dueAt, today, System.currentTimeMillis())
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         DoneBox(hit.done, late, hit.list?.writable == true, onToggle)
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(top = 12.dp, bottom = 10.dp)) {
             Row {

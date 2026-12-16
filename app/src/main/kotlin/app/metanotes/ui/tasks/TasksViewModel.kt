@@ -164,6 +164,22 @@ class TasksViewModel @Inject constructor(
         viewModelScope.launch { settings.foldList(id, id !in u.folded, repo.lists(account.id).first().map { it.id }.toSet()) }
     }
 
+    /** "Collapse all" and "Expand all": the [ids] on screen; lists hidden or filtered out stay as they are. */
+    fun foldLists(ids: Set<Long>, fold: Boolean) = viewModelScope.launch {
+        val now = settings.foldedLists.first()
+        settings.setFoldedLists(if (fold) now + ids else now - ids)
+    }
+
+    /** The lists picked in the chips above them; none: all. Not remembered, so that nothing seems to be missing later. */
+    val pickedLists = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** A picked list is opened, or only its name would show. */
+    fun pickList(id: Long) {
+        val on = id !in pickedLists.value
+        pickedLists.update { if (on) it + id else it - id }
+        if (on && id in ui.value.folded) foldList(id)
+    }
+
     fun toggleCompleted() = viewModelScope.launch { settings.setCompletedOpen(!ui.value.completedOpen) }
 
     /** The lists shown were dragged into this order. */

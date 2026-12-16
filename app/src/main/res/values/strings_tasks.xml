@@ -374,6 +374,8 @@
     <string name="move_already_there">That list already has this task.</string>
 
     <!-- My order (Phase 4) -->
+    <string name="collapse_all">Collapse all lists</string>
+    <string name="expand_all">Expand all lists</string>
     <string name="order_due">Order by due date</string>
     <string name="order_mine">My order</string>
     <string name="order_hint">My order: hold a task, then drag it.</string>

@@ -73,6 +73,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -117,6 +121,7 @@ fun TasksHomeScreen(
     var away by rememberSaveable { mutableStateOf(false) }
     KeepDraft(vm.drafts)
     val draft by vm.drafts.draft.collectAsStateWithLifecycle()
+    val picked by vm.pickedLists.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(TasksPage.MAIN) }
     // The task whose "Add a subtask" line is being typed in.
     var adding by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -141,7 +146,8 @@ fun TasksHomeScreen(
         floatingActionButton = {
             if (ui.defaultList != null && adding == null) {
                 FloatingActionButton(
-                    onClick = { startQuickAdd(ui.defaultList?.id) },
+                    // With one list picked, the task is for that one.
+                    onClick = { startQuickAdd((ui.lists.singleOrNull { it.id in picked && it.writable } ?: ui.defaultList)?.id) },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -161,11 +167,16 @@ fun TasksHomeScreen(
             val rows = RowActions(ui, vm, onOpenTask, adding) { adding = it }
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (p == TasksPage.MAIN) {
-                    Header(onOpenSearch, onSyncNow = if (ui.server) ({ vm.syncNow() }) else null, onOpenSettings, onManageLists, ui.order, vm::setOrder)
+                    val ids = ui.lists.map { it.id }.toSet().let { all -> (all intersect picked).ifEmpty { all } }
+                    Header(
+                        onOpenSearch, onSyncNow = if (ui.server) ({ vm.syncNow() }) else null, onOpenSettings, onManageLists, ui.order, vm::setOrder,
+                        onCollapse = if (ids.any { it !in ui.folded }) ({ vm.foldLists(ids, true) }) else null,
+                        onExpand = if (ids.any { it in ui.folded }) ({ vm.foldLists(ids, false) }) else null,
+                    )
                     when {
                         ui.lists.isEmpty() && ui.someHidden -> AllHidden(onManageLists)
                         ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
-                        else -> MainList(ui, mainList, vm, rows, onOpen = ::open, onAdd = ::startQuickAdd)
+                        else -> MainList(ui, picked, mainList, vm, rows, onOpen = ::open, onAdd = ::startQuickAdd)
                     }
                 } else {
                     val title = when (p) {
@@ -203,6 +214,9 @@ private fun Header(
     onManageLists: () -> Unit,
     order: TaskOrder,
     onOrder: (TaskOrder) -> Unit,
+    /** Closes or opens all lists; null: they already are. */
+    onCollapse: (() -> Unit)?,
+    onExpand: (() -> Unit)?,
 ) {
     val c = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -220,6 +234,9 @@ private fun Header(
                         modifier = Modifier.semantics { selected = o == order },
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                DropdownMenuItem(text = { Text(stringResource(R.string.collapse_all)) }, enabled = onCollapse != null, onClick = { menu = false; onCollapse?.invoke() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.expand_all)) }, enabled = onExpand != null, onClick = { menu = false; onExpand?.invoke() })
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(text = { Text(stringResource(R.string.manage_lists)) }, onClick = { menu = false; onManageLists() })
                 if (onSyncNow != null) DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, onClick = { menu = false; onSyncNow() })
@@ -328,17 +345,19 @@ private fun Modifier.ownStripe(color: Color, faded: Boolean): Modifier = this
 // ---- The main screen ----
 
 @Composable
-private fun MainList(ui: TasksUi, listState: LazyListState, vm: TasksViewModel, a: RowActions, onOpen: (TasksPage) -> Unit, onAdd: (Long) -> Unit) {
+private fun MainList(ui: TasksUi, picked: Set<Long>, listState: LazyListState, vm: TasksViewModel, a: RowActions, onOpen: (TasksPage) -> Unit, onAdd: (Long) -> Unit) {
     val c = MaterialTheme.colorScheme
     val mine = ui.order == TaskOrder.MINE
-    val home = remember(ui.rows, ui.lists, mine) { TaskViews.homeView(ui.rows, ui.lists, if (mine) MyOrder.order else TaskViews.order) }
+    val whole = remember(ui.rows, ui.lists, mine) { TaskViews.homeView(ui.rows, ui.lists, if (mine) MyOrder.order else TaskViews.order) }
+    val home = remember(whole, picked) { whole.only(picked) }
     val tiles = remember(ui.rows, ui.today, ui.now) { TaskViews.tiles(ui.rows, ui.today, ui.now) }
     val look = rowLook(ui.today, ui.now, ui.priority)
     val drag = rememberHomeDrag(listState, home, vm::place, vm::reorderLists)
     var shown by rememberSaveable { mutableIntStateOf(COMPLETED_STEP) }
     PullToSync(enabled = ui.server, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)) {
-            item(key = "top") { Tiles(tiles, home.all, onOpen) }
+            item(key = "top") { Tiles(tiles, whole.all, onOpen) }
+            if (whole.sections.size > 1) item(key = "chips") { ListChips(whole, picked, onAll = { vm.pickedLists.value = emptySet() }, onPick = vm::pickList) }
             if (mine) item(key = "hint") {
                 Text(stringResource(R.string.order_hint), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
             }
@@ -347,7 +366,7 @@ private fun MainList(ui: TasksUi, listState: LazyListState, vm: TasksViewModel, 
                 val folded = l.id in ui.folded || drag.movingLists
                 item(key = listKey(l.id), contentType = "list") {
                     ReorderableItem(drag.reorder, key = listKey(l.id), enabled = l.keptFrom == null && !drag.movingTask) { dragging ->
-                        val movable = l.keptFrom == null && ui.lists.size > 1
+                        val movable = l.keptFrom == null && home.sections.size > 1
                         val moves = if (movable) drag.moveListActions(l.id) else emptyList()
                         ListHeader(
                             s, folded, dragging, moves, if (movable) with(drag) { draggedList() } else Modifier,
@@ -390,6 +409,40 @@ private fun MainList(ui: TasksUi, listState: LazyListState, vm: TasksViewModel, 
     }
 }
 
+/** "All", then every list in its order with how many tasks are open: picks the lists shown below, one or several. */
+@Composable
+private fun ListChips(home: HomeView, picked: Set<Long>, onAll: () -> Unit, onPick: (Long) -> Unit) {
+    val state = rememberLazyListState()
+    val all = home.sections.none { it.list.id in picked }
+    LazyRow(
+        Modifier.padding(top = 4.dp).keepsSideSwipes(state), state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "all") { ListChip(stringResource(R.string.all_tasks), home.all, null, all, onAll) }
+        items(home.sections, key = { it.list.id }) { s -> ListChip(listName(s.list), s.count, s.list, s.list.id in picked) { onPick(s.list.id) } }
+    }
+}
+
+@Composable
+private fun ListChip(name: String, count: Int, list: TaskListEntity?, on: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    val back = if (!on) c.background else if (list == null) c.primaryContainer else listTint(list, 0.20f, 0.34f)
+    val edge = if (!on) c.outlineVariant else if (list == null) c.primary else listStripe(list, back)
+    val spoken = name + ", " + pluralStringResource(R.plurals.open_tasks, count, count)
+    Row(
+        Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).clip(shape).background(back).border(if (on) 1.5.dp else 1.dp, edge, shape)
+            .toggleable(on, role = Role.Checkbox) { onClick() }.semantics { contentDescription = spoken }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        if (list != null) Box(Modifier.size(9.dp).background(listStripe(list, back), CircleShape))
+        Text(name, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+        Text("$count", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.onSurface else c.onSurfaceVariant)
+    }
+}
+
 /** The day's numbers: today with what is done of it, then late tasks and all open ones. */
 @Composable
 private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
@@ -400,29 +453,46 @@ private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.primaryContainer)
                 .clickable(role = Role.Button) { onOpen(TasksPage.TODAY) }.padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            Text(stringResource(R.string.today), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
-            Text(
-                if (total == 0) stringResource(R.string.nothing_due_today) else stringResource(R.string.done_of, t.doneToday, total),
-                fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.onSurface, modifier = Modifier.padding(top = 2.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.today), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
+                    Text(
+                        if (total == 0) stringResource(R.string.nothing_due_today) else stringResource(R.string.done_of, t.doneToday, total),
+                        fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.onSurface, modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                TileIcon(R.drawable.ic_calendar, 44.dp, c.primary)
+            }
             if (total > 0) ProgressLine(t.doneToday, total, 8.dp, Modifier.padding(top = 14.dp), track = c.onSurface.copy(alpha = 0.12f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val late = t.late > 0
-            Tile(t.late, stringResource(R.string.overdue), if (late) c.errorContainer else c.surfaceContainer, if (late) c.onErrorContainer else c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.OVERDUE) }
-            Tile(all, stringResource(R.string.all_tasks), c.surfaceContainer, c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.ALL) }
+            Tile(t.late, stringResource(R.string.overdue), R.drawable.ic_clock, if (late) c.errorContainer else c.surfaceContainer, if (late) c.onErrorContainer else c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.OVERDUE) }
+            Tile(all, stringResource(R.string.all_tasks), R.drawable.ic_tasks, c.surfaceContainer, c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.ALL) }
         }
     }
 }
 
 @Composable
-private fun Tile(number: Int, label: String, back: Color, front: Color, modifier: Modifier, onClick: () -> Unit) {
-    Column(
+private fun Tile(number: Int, label: String, icon: Int, back: Color, front: Color, modifier: Modifier, onClick: () -> Unit) {
+    Row(
         modifier.heightIn(min = 82.dp).clip(RoundedCornerShape(16.dp)).background(back).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("$number", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = front)
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = front)
+        Column(Modifier.weight(1f)) {
+            Text("$number", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = front)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = front)
+        }
+        TileIcon(icon, 38.dp, front)
+    }
+}
+
+/** A tile's icon on a round patch of its own colour. */
+@Composable
+private fun TileIcon(icon: Int, size: Dp, color: Color) {
+    Box(Modifier.size(size).background(color.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), null, Modifier.size(size * 0.54f), tint = color)
     }
 }
 

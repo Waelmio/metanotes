@@ -11,23 +11,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -120,7 +123,6 @@ fun rowLook(today: LocalDate, now: Long, priority: PriorityLook): RowLook =
  * lists) the line names the list, and the due shows only its time when the [dateGroup] already says the day.
  * [folded] and [onFold] belong to the subtasks' button; without [onFold] there is none.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskLine(
     item: TaskItem,
@@ -146,9 +148,13 @@ fun TaskLine(
     val sub = item.depth > 0
     val band = TaskViews.band(r.priority)
     val late = DueText.late(r, look.today, look.now)
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
+    val height = if (sub) 48.dp else taskRowHeight()
+    Row(modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
         DoneBox(r.done, late, writable, onToggle, size = if (sub) 20.dp else 22.dp, faded = faded || (sub && wasDone))
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { customActions = actions }.padding(top = if (sub) 13.dp else 12.dp, bottom = 10.dp, end = 8.dp)) {
+        Column(
+            Modifier.weight(1f).heightIn(min = height).clickable(onClick = onOpen).semantics { customActions = actions }.padding(top = 10.dp, bottom = 10.dp, end = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Row {
                 if (look.priority == PriorityLook.FLAG && !wasDone && (band == TaskViews.Band.HIGH || band == TaskViews.Band.MEDIUM)) {
                     PriorityFlag(band, 19.dp, Modifier.padding(top = 2.dp, end = 6.dp))
@@ -166,32 +172,46 @@ fun TaskLine(
             val tags = TaskViews.tagsOf(r)
             val small = 13.sp
             if (band != TaskViews.Band.NONE || list != null || dueText != null || r.hasAlarms || tags.isNotEmpty() || r.inConflict || r.repeats || item.doneParent != null) {
-                FlowRow(
-                    Modifier.padding(top = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
+                // One line, so that every row is as high as the next: long tags are cut off.
+                DetailLine {
                     if (band != TaskViews.Band.NONE) PriorityMark(band, look.priority, plain = wasDone)
                     if (dueText != null) {
                         val overdue = stringResource(R.string.overdue_spoken, dueText)
                         Text(
-                            dueText, fontSize = small, fontWeight = if (late) FontWeight.Bold else FontWeight.Medium, color = if (late) c.error else c.onSurfaceVariant,
+                            dueText, fontSize = small, maxLines = 1, fontWeight = if (late) FontWeight.Bold else FontWeight.Medium, color = if (late) c.error else c.onSurfaceVariant,
                             modifier = if (late) Modifier.semantics { contentDescription = overdue } else Modifier,
                         )
                     }
                     if (list != null) ListLabel(list)
                     item.doneParent?.let { p ->
-                        Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = small, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = small, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                     if (r.hasAlarms && !wasDone) Icon(painterResource(R.drawable.ic_bell), stringResource(R.string.has_reminder), Modifier.size(15.dp), tint = c.onSurfaceVariant)
                     if (r.repeats) Icon(painterResource(R.drawable.ic_repeat), stringResource(R.string.repeats), Modifier.size(15.dp), tint = c.onSurfaceVariant)
-                    if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = small, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (r.inConflict) Icon(painterResource(R.drawable.ic_warning), stringResource(R.string.conflict_mark), Modifier.size(15.dp), tint = LocalExtraColors.current.attention)
+                    if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = small, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 }
             }
         }
         if (item.subsTotal > 0 && onFold != null && !wasDone) SubtasksButton(item.subsDone, item.subsTotal, folded, if (sub) c.surfaceContainerHighest else c.surfaceContainerHigh, onFold)
+    }
+}
+
+/** The height of a task's row, with or without a second line: a name, the line under it and the space around them. */
+@Composable
+private fun taskRowHeight(): Dp = with(LocalDensity.current) { 25.dp + (NAME_LINE + DETAIL_LINE).sp.toDp() }
+
+private const val NAME_LINE = 21
+private const val DETAIL_LINE = 18
+
+/** What is set, on the line under the name. */
+@Composable
+private fun DetailLine(content: @Composable RowScope.() -> Unit) {
+    CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = DETAIL_LINE.sp)) {
+        Row(
+            Modifier.padding(top = 3.dp).heightIn(min = with(LocalDensity.current) { DETAIL_LINE.sp.toDp() + 2.dp }),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = content,
+        )
     }
 }
 
@@ -229,7 +249,7 @@ fun FoldArrow(folded: Boolean, size: Dp, tint: Color) {
 @Composable
 fun ListLabel(list: TaskListEntity) {
     Row(
-        Modifier.background(listTint(list, 0.18f, 0.36f), RoundedCornerShape(6.dp)).padding(start = 7.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
+        Modifier.widthIn(max = 150.dp).background(listTint(list, 0.18f, 0.36f), RoundedCornerShape(6.dp)).padding(start = 7.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {

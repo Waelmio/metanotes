@@ -62,6 +62,19 @@ class TasksScreenSettingsTest {
     }
 
     @Test
+    fun allListsCloseAndOpenAtOnce() {
+        run { s ->
+            s.foldList(7, true, setOf(1, 2, 7))
+            s.setFoldedLists(setOf(1, 2, 7))
+        }
+        run { s ->
+            assertEquals(setOf(1L, 2L, 7L), s.foldedLists.first())
+            s.setFoldedLists(emptySet())
+        }
+        run { s -> assertEquals(emptySet<Long>(), s.foldedLists.first()) }
+    }
+
+    @Test
     fun completedSubtasksAndPriorityLookAreRemembered() {
         run { s ->
             s.setCompletedOpen(true)

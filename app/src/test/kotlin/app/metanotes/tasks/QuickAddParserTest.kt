@@ -68,6 +68,10 @@ class QuickAddParserTest {
         check("Dinner @7 tonight", "Dinner", day(12, 14), time(19))
         check("Lunch @tomorrow 12:15pm", "Lunch", day(12, 15), time(12, 15))
         check("Train @24", "Train @24", null)
+        // On the way to 18h30 and 18:30.
+        for (s in listOf("@18h3", "@18h30", "@18:3", "@18:30")) check("Dinner $s", "Dinner", day(12, 14), time(18, 30))
+        for (s in listOf("@18h", "@18h0", "@18:", "@18:0")) check("Dinner $s", "Dinner", day(12, 14), time(18))
+        check("Dinner @18h7", "Dinner @18h7", null)
         check("Score @25:99", "Score @25:99", null)
     }
 
@@ -118,6 +122,8 @@ class QuickAddParserTest {
         offer("Pool party next friday", day(12, 18), null, "Pool party @next friday")
         offer("Pay rent on friday #home", day(12, 18), null, "Pay rent @friday #home")
         offer("Clean the car sat", day(12, 19), null, "Clean the car @sat")
+        offer("Clean the car satu", day(12, 19), null, "Clean the car @satu")
+        offer("Clean the car tomor 18:00", day(12, 15), time(18), "Clean the car @tomor 18:00")
         offer("Dentist 24 dec 14:00", day(12, 24), time(14), "Dentist @24 dec 14:00")
         offer("Dinner tomorrow at 7", day(12, 15), time(7), "Dinner @tomorrow at 7")
         offer("Dinner at 7", day(12, 15), time(7), "Dinner @7")
@@ -173,7 +179,7 @@ class QuickAddParserTest {
     @Test fun aPickedDateKeepsTheRepeat() {
         val r = p("Laundry @every 2 weeks")
         val line = QuickAddParser.withDate("Laundry @every 2 weeks", r.datePart, day(12, 24), null, now.toLocalDate(), true, r.repeatWords)
-        assertEquals("Laundry @every 2 weeks 24 dec ", line)
+        assertEquals("Laundry @every 2 weeks 24 December ", line)
         assertEquals(day(12, 24), p(line).date)
     }
 
@@ -212,13 +218,13 @@ class QuickAddParserTest {
             assertEquals(s, t, p(s).time)
             return s
         }
-        assertEquals("Buy milk @24 dec 18:00 ", set("Buy milk", day(12, 24), time(18)))
-        assertEquals("Buy milk @14 dec ", set("Buy milk ", day(12, 14), null))
-        assertEquals("Buy @3 jan 0:05 milk", set("Buy @sat milk", day(1, 3, 2027), time(0, 5)))
-        assertEquals("Buy milk @14 dec 2027 ", set("Buy milk", day(12, 14, 2027), null))
-        assertEquals("Buy milk @1 dec 2026 ", set("Buy milk", day(12, 1), null))
-        assertEquals("Buy milk @24 dec 6pm ", set("Buy milk", day(12, 24), time(18), h24 = false))
-        assertEquals("Buy milk @24 dec 12:30am ", set("Buy milk", day(12, 24), time(0, 30), h24 = false))
+        assertEquals("Buy milk @24 December 18h00 ", set("Buy milk", day(12, 24), time(18)))
+        assertEquals("Buy milk @14 December ", set("Buy milk ", day(12, 14), null))
+        assertEquals("Buy @3 January 00h05 milk", set("Buy @sat milk", day(1, 3, 2027), time(0, 5)))
+        assertEquals("Buy milk @14 December 2027 ", set("Buy milk", day(12, 14, 2027), null))
+        assertEquals("Buy milk @1 December 2026 ", set("Buy milk", day(12, 1), null))
+        assertEquals("Buy milk @24 December 6pm ", set("Buy milk", day(12, 24), time(18), h24 = false))
+        assertEquals("Buy milk @24 December 12:30am ", set("Buy milk", day(12, 24), time(0, 30), h24 = false))
         fun without(line: String) = QuickAddParser.withoutDate(line, p(line).datePart)
         assertEquals("Buy milk #shop", without("Buy milk @sat 7h #shop"))
         assertEquals("Buy milk", without("Buy milk @sat"))

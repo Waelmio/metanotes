@@ -8,7 +8,7 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Reads the quick add line, in English words: a due day and time after an @ ("@sat 6pm"), or a repeat ("@every
+ * Reads the quick add line, with the words of [QuickAddWords]: a due day and time after an @ ("@sat 6pm"), or a repeat ("@every
  * monday 9:00"), #tags and ! priorities.
  * What is recognised is left out of the title and reported as [Part]s so the sheet can mark it.
  *
@@ -47,12 +47,23 @@ object QuickAddParser {
 
     private const val B = """(?<![\p{L}\p{N}#@/:.!])"""
     private const val E = """(?![\p{L}\p{N}]|[:/]\d|[.'’]\p{L})"""
-    private const val PRE = """(?:(?:on|by|due)\s+)?"""
-    private const val MONTHS =
-        "january|february|march|april|may|june|july|august|september|october|november|december|" +
-            "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
-    private const val WEEKDAYS =
-        "monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri"
+
+    /** The words it reads, all from this one list. */
+    internal val words = QuickAddWords.forLanguage()
+
+    private fun any(list: List<Word>) = list.joinToString("|") { it.pattern }
+    private val PRE = """(?:(?:${any(words.beforeDay)})\s+)?"""
+    private val COMING = """(?:(?:${any(words.beforeDay + words.next + words.thisOne)})\s+)?"""
+    private val MONTHS = any(words.months)
+    private val TH = "(?:${any(words.ordinals)})?"
+    private val UNITS = any(words.units)
+
+    // "sat" and "sun" are ordinary words too; "satu" isn't.
+    private val WEEKDAYS = words.weekdays.joinToString("|") { if (words.ordinary.any(it::counts)) it.longerPattern else it.pattern }
+    private val ORDINARY = words.ordinary.joinToString("|") { Regex.escape(it) }
+    private val ANY_DAY = "(?:${any(words.weekdays)})"
+    private val AND = any(words.and)
+    private val AT = words.at.pattern
 
     private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
 
@@ -62,35 +73,34 @@ object QuickAddParser {
         val here = rx(body + E)
     }
 
-    private val tonight = Form("$PRE(tonight)") { _, today -> today }
+    private val tonight = Form("$PRE(${words.tonight.pattern})") { _, today -> today }
 
     private val days: List<Form<LocalDate>> = listOf(
         tonight,
-        Form("$PRE(today|tomorrow)") { g, today -> if (g[1].equals("tomorrow", true)) today.plusDays(1) else today },
-        Form("""${PRE}next\s+week""") { _, today -> today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)) },
-        Form("""in\s+(\d{1,3}|an?)\s+(days?|weeks?)""") { g, today -> later(today, g[1].toIntOrNull() ?: 1, g[2]) },
-        Form("""$PRE(\d{1,2})(?:st|nd|rd|th)?\s+($MONTHS)(?:\s+(\d{4}))?""") { g, today -> dateOf(today, g[1].toInt(), monthOf(g[2]), g[3]) },
-        Form("""$PRE($MONTHS)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?""") { g, today -> dateOf(today, g[2].toInt(), monthOf(g[1]), g[3]) },
+        Form("$PRE(${words.today.pattern})") { _, today -> today },
+        Form("$PRE(${words.tomorrow.pattern})") { _, today -> today.plusDays(1) },
+        Form(PRE + words.nextWeek.replace(" ", "\\s+")) { _, today -> today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)) },
+        Form("""${words.inTime.pattern}\s+(\d{1,3}|${any(words.one)})\s+($UNITS)""") { g, today -> later(today, g[1].toIntOrNull() ?: 1, g[2]) },
+        Form("""$PRE(\d{1,2})$TH\s+($MONTHS)(?:\s+(\d{4}))?""") { g, today -> dateOf(today, g[1].toInt(), monthOf(g[2]), g[3]) },
+        Form("""$PRE($MONTHS)\s+(\d{1,2})$TH(?:,?\s+(\d{4}))?""") { g, today -> dateOf(today, g[2].toInt(), monthOf(g[1]), g[3]) },
         Form("""$PRE(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?""") { g, today -> dateOf(today, g[1].toInt(), g[2].toInt(), g[3]) },
-        Form("""(?:(?:on|by|due|next|this)\s+)?($WEEKDAYS)""") { g, today -> next(today, g[1]) },
+        Form("$COMING($WEEKDAYS)") { g, today -> next(today, g[1]) },
         // Ordinary words too: "I sat", "the sun" are not offered as a date.
-        Form("""(?:(?:on|by|due|next|this)\s+)?(sat|sun)""", before = """(?<!\b(?:i|he|she|we|they|you|it|the|in)\s)""") { g, today -> next(today, g[1]) },
+        Form("$COMING($ORDINARY)", before = """(?<!\b(?:${any(words.notBefore)})\s)""") { g, today -> next(today, g[1]) },
     )
 
     /** Only after an @: "@3 days". */
     private val shortDays: List<Form<LocalDate>> = listOf(
-        Form("""(\d{1,3})\s+(days?|weeks?)""") { g, today -> later(today, g[1].toInt(), g[2]) },
+        Form("""(\d{1,3})\s+($UNITS)""") { g, today -> later(today, g[1].toInt(), g[2]) },
     )
 
-    private const val ANY_DAY = "(?:$WEEKDAYS|sat|sun)"
-
     private val repeats: List<Form<Repeats.Rule>> = listOf(
-        Form("""every\s+(?:(\d{1,2}|other)\s+)?(day|week|month|year)s?""") { g, _ -> rule(g[2], every(g[1])) },
-        Form("""every\s+(weekday|weekend)s?""") { g, _ ->
+        Form("""${words.every.pattern}\s+(?:(\d{1,2}|${words.other.pattern})\s+)?($UNITS)""") { g, _ -> every(g[1])?.let { Repeats.Rule(FREQ[unitOf(g[2])], it) } },
+        Form("""${words.every.pattern}\s+(?:(${words.weekday.pattern})|${words.weekend.pattern})s?""") { g, _ ->
             val ends = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
-            Repeats.Rule("WEEKLY", days = if (g[1].equals("weekend", true)) ends else DayOfWeek.entries - ends.toSet())
+            Repeats.Rule("WEEKLY", days = if (g[1].isEmpty()) ends else DayOfWeek.entries - ends.toSet())
         },
-        Form("""every\s+(?:(other)\s+)?($ANY_DAY(?:(?:\s*,\s*|\s*&\s*|\s+)(?:and\s+)?$ANY_DAY)*)""") { g, _ ->
+        Form("""${words.every.pattern}\s+(?:(${words.other.pattern})\s+)?($ANY_DAY(?:(?:\s*,\s*|\s*&\s*|\s+)(?:(?:$AND)\s+)?$ANY_DAY)*)""") { g, _ ->
             val days = Regex("""\p{L}+""").findAll(g[2]).mapNotNull { weekdayOf(it.value) }.distinct().sorted().toList()
             every(g[1])?.let { Repeats.Rule("WEEKLY", it, days = days) }
         },
@@ -98,27 +108,30 @@ object QuickAddParser {
 
     /** Only after an @: "Weekly report" is a title. */
     private val shortRepeats: List<Form<Repeats.Rule>> = listOf(
-        Form("(daily|weekly|monthly|yearly)") { g, _ -> rule(if (g[1].equals("daily", true)) "day" else g[1].dropLast(2), 1) },
+        Form("(${any(words.adverbs)})") { g, _ -> Repeats.Rule(FREQ[words.adverbs.indexOfFirst { it.counts(g[1]) }]) },
     )
+
+    private val FREQ get() = listOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+
+    /** 0 day, 1 week, 2 month, 3 year. */
+    private fun unitOf(s: String): Int = words.units.indexOfFirst { it.counts(s) }
 
     private fun every(n: String): Int? = when {
         n.isEmpty() -> 1
-        n.equals("other", true) -> 2
-        else -> n.toInt().takeIf { it > 0 }
+        else -> (n.toIntOrNull() ?: 2).takeIf { it > 0 } // "other"
     }
 
-    private fun rule(unit: String, interval: Int?): Repeats.Rule? = interval?.let {
-        Repeats.Rule(when (unit.lowercase()) { "day" -> "DAILY"; "week" -> "WEEKLY"; "month" -> "MONTHLY"; else -> "YEARLY" }, it)
+    private val amPm = Form("""(?:$AT\s+)?(\d{1,2})(?::(\d{2}))?\s?(?:(${words.am})|${words.pm})""") { g, _ ->
+        g[1].toInt().takeIf { it in 1..12 }?.let { h -> clockTime(h % 12 + if (g[3].isEmpty()) 12 else 0, g[2]) }
     }
+    private val clock = Form("""(?:$AT\s+)?(\d{1,2}):(\d{2})""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
 
-    private val amPm = Form("""(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)""") { g, _ ->
-        g[1].toInt().takeIf { it in 1..12 }?.let { h -> clockTime(h % 12 + if (g[3].equals("pm", true)) 12 else 0, g[2]) }
-    }
-    private val clock = Form("""(?:at\s+)?(\d{1,2}):(\d{2})""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
-    private val atHour = Form("""at\s+(\d{1,2})""") { g, _ -> clockTime(g[1].toInt(), "") }
+    /** Only after an @, where it is certainly a time: "18:3" is on its way to 18:30, and "18:" to 18:00. */
+    private val clockTyped = Form("""(?:$AT\s+)?(\d{1,2}):(\d|$)""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
+    private val atHour = Form("""$AT\s+(\d{1,2})""") { g, _ -> clockTime(g[1].toInt(), "") }
 
-    /** Only after an @: "7h", "18h30"; "Drive 7h" is a duration. */
-    private val hours = Form("""(?:at\s+)?(\d{1,2})h(\d{2})?""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
+    /** Only after an @: "7h", "18h3", "18h30"; "Drive 7h" is a duration. */
+    private val hours = Form("""(?:$AT\s+)?(\d{1,2})${words.hourSign}(\d{0,2})""") { g, _ -> clockTime(g[1].toInt(), g[2]) }
 
     // Only after an @, and not a price or a range: "@3€", "@2.50", "@10-12".
     private const val NOT_AMOUNT = """(?![.,-]\d|\s?[%€$£°])"""
@@ -128,7 +141,7 @@ object QuickAddParser {
     private val hourLast = Form("""(\d{1,2})$NOT_AMOUNT(?!\s+\p{L})""") { g, _ -> clockTime(g[1].toInt(), "") }
 
     private val gap = Regex("""\s*,?\s+""")
-    private val lead = rx("""^(?:on|by|due|at)\s+""")
+    private val lead = rx("""^(?:${any(words.beforeDay + words.at)})\s+""")
     private val tag = Regex("""(?<!\S)#([\p{L}\p{N}_-]+)""")
     private val tagSign = Regex("""(?<!\S)#""")
     private val bangs = Regex("""(?<!\S)(!{1,3})(?!\S)""")
@@ -199,11 +212,11 @@ object QuickAddParser {
             }
             val e = if (repeat == null) first(repeats + shortRepeats) else null
             val d = if (date == null && e == null) first(days + shortDays) else null
-            val t = if (time == null && e == null && d == null) first(listOf(amPm, clock, hours, atHour, if (date == null && repeat == null) hour else hourLast)) else null
+            val t = if (time == null && e == null && d == null) first(listOf(amPm, clock, clockTyped, hours, atHour, if (date == null && repeat == null) hour else hourLast)) else null
             when {
                 e != null -> { repeat = e.second; repeatWords = text.substring(from, e.third); end = e.third }
                 d != null -> { date = d.second; evening = d.first === tonight; end = d.third }
-                t != null -> { time = t.second; plainHour = t.first !== amPm && t.first !== clock; end = t.third }
+                t != null -> { time = t.second; plainHour = t.first !== amPm && t.first !== clock && t.first !== clockTyped; end = t.third }
                 else -> break
             }
         }
@@ -286,20 +299,26 @@ object QuickAddParser {
         else -> text.removeRange(start, end)
     }
 
-    /** "24 dec 18:00", with the year only when needed. */
+    /** "24 December 18h00", with the year only when needed. */
     internal fun dateWords(date: LocalDate, time: LocalTime?, today: LocalDate, use24h: Boolean): String = buildString {
-        append(date.dayOfMonth).append(' ').append(SHORT_MONTHS[date.monthValue - 1])
+        append(date.dayOfMonth).append(' ').append(words.months[date.monthValue - 1].full)
         if (dateOf(today, date.dayOfMonth, date.monthValue, "") != date) append(' ').append(date.year)
-        if (time != null) {
-            val minutes = ":%02d".format(java.util.Locale.ROOT, time.minute)
-            append(' ')
-            if (use24h) append(time.hour).append(minutes)
-            else append((time.hour + 11) % 12 + 1).append(if (time.minute == 0) "" else minutes).append(if (time.hour < 12) "am" else "pm")
-        }
+        if (time != null) append(' ').append(timeWords(time, if (use24h) words.hourSign else null))
     }
 
-    private fun later(today: LocalDate, n: Int, unit: String): LocalDate =
-        if (unit.startsWith("w", true)) today.plusWeeks(n.toLong()) else today.plusDays(n.toLong())
+    /** "08h00" or "08:00" with the [sign] between, "8am" without one. */
+    internal fun timeWords(time: LocalTime, sign: String?): String {
+        val minutes = "%02d".format(java.util.Locale.ROOT, time.minute)
+        if (sign != null) return "%02d".format(java.util.Locale.ROOT, time.hour) + sign + minutes
+        return "${(time.hour + 11) % 12 + 1}" + (if (time.minute == 0) "" else ":$minutes") + if (time.hour < 12) words.am else words.pm
+    }
+
+    private fun later(today: LocalDate, n: Int, unit: String): LocalDate = when (unitOf(unit)) {
+        0 -> today.plusDays(n.toLong())
+        1 -> today.plusWeeks(n.toLong())
+        2 -> today.plusMonths(n.toLong())
+        else -> today.plusYears(n.toLong())
+    }
 
     private fun next(today: LocalDate, weekday: String): LocalDate? =
         weekdayOf(weekday)?.let { today.with(TemporalAdjusters.next(it)) }
@@ -317,23 +336,13 @@ object QuickAddParser {
         return if (d.isBefore(today)) at(today.year + 1) ?: at(today.year + 4) else d
     }
 
+    /** One digit of minutes is their first: "8h4" is 8:40. */
     private fun clockTime(h: Int, minutes: String): LocalTime? {
-        val min = minutes.ifEmpty { "0" }.toInt()
+        val min = minutes.padEnd(2, '0').toInt()
         return if (h in 0..23 && min in 0..59) LocalTime.of(h, min) else null
     }
 
-    private fun weekdayOf(s: String): DayOfWeek? = when (s.lowercase().take(3)) {
-        "mon" -> DayOfWeek.MONDAY
-        "tue" -> DayOfWeek.TUESDAY
-        "wed" -> DayOfWeek.WEDNESDAY
-        "thu" -> DayOfWeek.THURSDAY
-        "fri" -> DayOfWeek.FRIDAY
-        "sat" -> DayOfWeek.SATURDAY
-        "sun" -> DayOfWeek.SUNDAY
-        else -> null
-    }
+    private fun weekdayOf(s: String): DayOfWeek? = words.weekdays.indexOfFirst { it.counts(s) }.takeIf { it >= 0 }?.let { DayOfWeek.of(it + 1) }
 
-    private val SHORT_MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-
-    private fun monthOf(s: String): Int = SHORT_MONTHS.indexOf(s.lowercase().take(3)) + 1
+    private fun monthOf(s: String): Int = words.months.indexOfFirst { it.counts(s) } + 1
 }

@@ -57,6 +57,8 @@ sealed interface LoginProblem {
     data object NoCodeInPicture : LoginProblem
     data class WrongAccount(val expected: String) : LoginProblem
     data class Server(val failure: SyncFailure) : LoginProblem
+    /** The notes folder could not be changed on the server. */
+    data class Folder(val failure: SyncFailure) : LoginProblem
 }
 
 /** "Trust this certificate?" for [server] ("host:port"). [approvedBefore] set = the certificate changed. */
@@ -67,8 +69,8 @@ data class CertificateQuestion(val server: String, val certificate: CertificateI
  * - **Address**: the server address; Connect starts the browser login (Login Flow v2). A link leads to the
  *   app-password page.
  * - **Browser**: "Approve in your browser" while the app asks the server every 2 s (at most 20 min).
- * - **AppPassword**: server, user name and app password typed or filled from the QR code (**Scan**).
- * - **Connected**: what was found; Start makes the account (and, from notes kept on this phone, asks first
+ * - **AppPassword**: server, user name and app password typed, or filled in from the QR code (**Scan**) to check.
+ * - **Connected**: what was found, and the folder for the notes (Nextcloud's own setting filled in); Start makes the account (and, from notes kept on this phone, asks first
  *   whether to upload them).
  * On the way, the "Certificate not trusted" question ([certificate]) and our own word about Android's
  * "Nearby devices" permission ([explainLocalNetwork]) may come up; the action carries on after them.
@@ -199,6 +201,7 @@ class LoginViewModel @AssistedInject constructor(
 
     fun showScan() {
         problem = null
+        fromCode = false
         step = LoginStep.Scan
     }
 
@@ -287,22 +290,32 @@ class LoginViewModel @AssistedInject constructor(
         proceed()
     }
 
-    /** A scanned or picked QR code. Unknown codes leave the scanner running with a word about it. */
+    /** The fields were filled from a QR code: the page says to check them. */
+    var fromCode by mutableStateOf(false)
+        private set
+
+    /**
+     * A scanned or picked QR code only fills in the fields: the address can still be changed before Log in (asked
+     * for by the user). Unknown codes leave the scanner running with a word about it.
+     */
     fun qrCode(text: String) {
         when (val r = NextcloudQr.parse(text)) {
             is QrResult.Login -> {
                 val c = r.credentials
                 val a = account
-                if (a != null && (!ServerAddressRules.sameServer(c.server, a.serverUrl.orEmpty()) || !c.loginName.equals(a.userName, ignoreCase = true))) {
+                if (a != null && !c.loginName.equals(a.userName, ignoreCase = true)) {
                     problem = LoginProblem.WrongAccount(a.displayName)
                     return
                 }
-                address = c.server
-                user = c.loginName
+                // Logging in again keeps the account's own address: it may have been changed after the first scan.
+                if (a == null) {
+                    address = c.server
+                    user = c.loginName
+                }
                 password = c.appPassword
+                fromCode = true
                 step = LoginStep.AppPassword
                 problem = null
-                logInWithPassword()
             }
             QrResult.NotALoginCode -> problem = LoginProblem.NotALoginCode
             QrResult.Incomplete -> problem = LoginProblem.IncompleteCode
@@ -406,16 +419,27 @@ class LoginViewModel @AssistedInject constructor(
             return
         }
         connected = c
+        folder = c.info.notesPath.orEmpty()
         step = LoginStep.Connected
     }
 
     // ---- Connected → Start ----
 
     private var uploadAccepted = false
+    private var folderText by mutableStateOf("")
+
+    /** The folder on the server the notes go in: what Nextcloud has set, unless changed here. */
+    var folder: String
+        get() = folderText
+        set(v) {
+            if (v != folderText) problem = null
+            folderText = v
+        }
 
     fun start() {
         val c = connected ?: return
         if (busy) return
+        problem = null
         busy = true
         viewModelScope.launch {
             try {
@@ -424,12 +448,21 @@ class LoginViewModel @AssistedInject constructor(
                     uploadQuestion = local
                     return@launch
                 }
-                if (setup.connect(c)) {
+                if (setup.current()?.type == AccountType.NEXTCLOUD) {
+                    problem = LoginProblem.AccountExists
+                    return@launch
+                }
+                val chosen = setup.withFolder(c, folder)
+                connected = chosen
+                if (setup.connect(chosen)) {
                     accountMade = true
                     finished = true
                 } else {
                     problem = LoginProblem.AccountExists
                 }
+            } catch (e: BackendException) {
+                Log.w(TAG, "Setting the notes folder failed: ${e.javaClass.simpleName}")
+                problem = LoginProblem.Folder(e.toFailure().reason)
             } finally {
                 busy = false
             }

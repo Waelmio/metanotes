@@ -291,7 +291,7 @@ private fun AppPasswordPage(vm: LoginViewModel, onScan: () -> Unit) {
     val relogin = vm.mode == LoginMode.RELOGIN
     Page({ vm.back() }) {
         Heading(stringResource(R.string.app_password_title))
-        Para(stringResource(R.string.app_password_text))
+        Para(stringResource(if (vm.fromCode) R.string.app_password_filled else R.string.app_password_text))
         Spacer(Modifier.height(18.dp))
         SecondaryButton(stringResource(R.string.scan_qr), R.drawable.ic_scan, onClick = onScan)
         Spacer(Modifier.height(10.dp))
@@ -331,14 +331,23 @@ private fun ConnectedPage(vm: LoginViewModel) {
             val count = found.noteCount?.let { pluralStringResource(R.plurals.connected_count, it, it) }
             val parts = buildList {
                 add(stringResource(R.string.connected_api, info.apiVersion) + (count?.let { ": $it" } ?: ""))
-                if (info.notesPath != null) add(stringResource(R.string.connected_folder, info.notesPath!!, info.fileSuffix ?: ".txt"))
+                info.fileSuffix?.let { add(stringResource(R.string.connected_ending, it)) }
             }
             Text(parts.joinToString(". ") + ".", fontSize = 14.sp, lineHeight = 20.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         }
+        // An old Notes app doesn't tell its folder, and can't change it.
+        if (found.info.notesPath != null) {
+            Spacer(Modifier.height(12.dp))
+            Field(
+                stringResource(R.string.connected_folder), vm.folder, { vm.folder = it }, !vm.busy,
+                KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            )
+            Text(stringResource(R.string.connected_folder_help), fontSize = 13.sp, lineHeight = 18.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
         Para(stringResource(R.string.connected_server, hostOf(found.credentials.server)), Modifier.padding(top = 16.dp))
         Problem(vm)
-        Spacer(Modifier.height(40.dp))
-        PrimaryButton(stringResource(R.string.connected_start), null, vm.busy, vm::start)
+        Spacer(Modifier.height(32.dp))
+        PrimaryButton(stringResource(R.string.connected_start), stringResource(R.string.login_checking), vm.busy, vm::start)
     }
 }
 
@@ -363,5 +372,6 @@ fun problemText(p: LoginProblem): String = when (p) {
     LoginProblem.IncompleteCode -> stringResource(R.string.qr_incomplete)
     LoginProblem.NoCodeInPicture -> stringResource(R.string.qr_none_in_picture)
     is LoginProblem.WrongAccount -> stringResource(R.string.login_wrong_account, p.expected)
+    is LoginProblem.Folder -> stringResource(R.string.connected_folder_failed, failureText(p.failure))
     is LoginProblem.Server -> failureText(p.failure).replaceFirstChar { it.uppercase() } + "."
 }

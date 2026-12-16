@@ -52,6 +52,20 @@ class AccountSetup @Inject constructor(
         return CheckedLogin(c, info, count)
     }
 
+    /**
+     * The folder the notes live in, chosen during the setup: changed on the server if it isn't [folder] already
+     * (empty = leave it). Before the account exists, so the first sync reads the right folder at once. Throws
+     * [BackendException].
+     */
+    suspend fun withFolder(checked: CheckedLogin, folder: String): CheckedLogin {
+        val path = NotesRepository.normalizeFolder(folder)
+        val now = checked.info.notesPath
+        if (now == null || path.isEmpty() || path == NotesRepository.normalizeFolder(now)) return checked
+        val c = checked.credentials
+        val info = NextcloudNotesApi(client, c.server, c.loginName, c.appPassword).updateSettings(notesPath = path)
+        return CheckedLogin(c, checked.info.copy(notesPath = info.notesPath ?: path), noteCount = null)
+    }
+
     /** The current account, if any. */
     suspend fun current(): AccountEntity? = repo.currentAccount.first()
 

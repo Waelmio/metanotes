@@ -28,6 +28,7 @@
     <!-- App password page and QR code -->
     <string name="app_password_title">Log in with an app password</string>
     <string name="app_password_text">In Nextcloud, open Settings, Security and create an app password. Scan its QR code, or type the details here.</string>
+    <string name="app_password_filled">Filled in from the QR code. Check the address, then log in.</string>
     <string name="scan_qr">Scan QR code</string>
     <string name="login_user">User name</string>
     <string name="login_app_password">App password</string>
@@ -47,7 +48,10 @@
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>
     </plurals>
-    <string name="connected_folder">Folder “%1$s”, new files end in %2$s</string>
+    <string name="connected_ending">New files end in %1$s</string>
+    <string name="connected_folder">Folder for the notes</string>
+    <string name="connected_folder_help">In your Nextcloud files. If you change it, Nextcloud uses the new folder everywhere; notes in the old one are not moved.</string>
+    <string name="connected_folder_failed">The folder was not changed: %1$s.</string>
     <string name="connected_server">Your notes sync with %1$s.</string>
     <string name="connected_start">Start</string>
     <plurals name="upload_title">

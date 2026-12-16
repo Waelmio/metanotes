@@ -216,9 +216,10 @@ object ServerAddressRules {
         }
         val url = withScheme.toHttpUrlOrNull() ?: return null
         if (url.host.isEmpty() || url.query != null || url.fragment != null || url.username.isNotEmpty()) return null
-        // "…/index.php" or "…/index.php/login" pasted from the browser: the server is the part before.
+        // "…/index.php/login" pasted from the browser, or the WebDAV address Nextcloud's Files shows
+        // ("…/remote.php/dav/files/alex"): the server is the part before.
         val segments = url.pathSegments.filter { it.isNotEmpty() }
-        val cut = segments.indexOf("index.php").takeIf { it >= 0 } ?: segments.size
+        val cut = segments.indexOfFirst { it == "index.php" || it == "remote.php" }.takeIf { it >= 0 } ?: segments.size
         return url.newBuilder().encodedPath("/").apply { segments.take(cut).forEach { addPathSegment(it) } }.build()
             .toString().trimEnd('/')
     }

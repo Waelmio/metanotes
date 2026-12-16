@@ -208,6 +208,7 @@ class ServerAddressRulesTest {
         assertEquals("https://cloud.example.org", ServerAddressRules.normalize("HTTPS://Cloud.Example.org"))
         assertEquals("https://example.org/nextcloud", ServerAddressRules.normalize("example.org/nextcloud/"))
         assertEquals("https://10.0.2.2:8443", ServerAddressRules.normalize("https://10.0.2.2:8443"))
+        assertEquals("https://example.org/nextcloud", ServerAddressRules.normalize("https://example.org/nextcloud/remote.php/dav/files/alex/"))
     }
 
     @Test fun pastedBrowserAddressesLoseTheirPage() {

@@ -30,13 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,6 +66,7 @@ import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
+import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.LocalDate
 import sh.calvin.reorderable.ReorderableItem
@@ -105,24 +99,8 @@ fun TasksHomeScreen(
         return
     }
     val byDate = ui.view == TaskView.BY_DATE
-    val snackbar = remember { SnackbarHostState() }
-    val deletedText = stringResource(R.string.task_deleted)
-    val undoText = stringResource(R.string.undo)
-    // "Task deleted · Undo" for 10 seconds; leaving the page while it shows ends the chance to undo.
-    LaunchedEffect(Unit) {
-        vm.pendingDelete.filterNotNull().collect { p ->
-            var undone = false
-            try {
-                undone = withTimeoutOrNull(10_000) {
-                    snackbar.showSnackbar(deletedText, undoText, duration = SnackbarDuration.Indefinite)
-                } == SnackbarResult.ActionPerformed
-            } finally {
-                if (undone) vm.undoDelete(p) else vm.finishDelete(p)
-            }
-        }
-    }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { UndoBar() },
         floatingActionButton = {
             if (byDate && ui.defaultList != null) {
                 FloatingActionButton(

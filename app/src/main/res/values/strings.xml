@@ -42,7 +42,10 @@
     <string name="untitled">Untitled</string>
     <string name="done">Done</string>
     <string name="not_done">Not done</string>
-    <string name="note_deleted">Note deleted</string>
+    <plurals name="notes_deleted">
+        <item quantity="one">Note deleted</item>
+        <item quantity="other">%1$d notes deleted</item>
+    </plurals>
     <string name="undo">Undo</string>
     <string name="saved">Saved</string>
     <string name="saving">Saving…</string>

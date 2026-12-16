@@ -7,9 +7,8 @@ import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskMerge
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
-import app.metanotes.data.PendingTaskDelete
-import app.metanotes.data.TaskUndo
 import app.metanotes.data.TasksRepository
+import app.metanotes.data.Undo
 import app.metanotes.data.db.TaskEntity
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
@@ -67,7 +66,7 @@ data class TaskDetailUi(
 class TaskDetailViewModel @AssistedInject constructor(
     @Assisted val taskId: Long,
     private val repo: TasksRepository,
-    private val undo: TaskUndo,
+    private val undo: Undo,
     private val settings: app.metanotes.data.AppSettings,
     private val reminders: app.metanotes.tasks.ReminderScheduler,
     private val notifier: app.metanotes.tasks.ReminderNotifier,
@@ -205,14 +204,12 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     suspend fun subtaskCount(): Int = repo.subtaskCount(taskId)
 
-    /** Deletes the task (and its subtasks) and offers "Undo" on the Tasks home (choice 22). */
+    /** Deletes the task (and its subtasks); the screen gone back to then offers "Undo" (choice 22). */
     fun delete(onDone: () -> Unit) {
-        val title = ui.value.task?.summary.orEmpty()
         saveJob?.cancel()
-        pending = null to null
         appScope.launch {
-            val ids = repo.delete(taskId)
-            if (ids.isNotEmpty()) undo.offer(PendingTaskDelete(title, ids))
+            save() // what was just typed is there again after an Undo
+            undo.deleteTask(taskId)
         }
         onDone()
     }

@@ -10,8 +10,6 @@ import app.metanotes.data.NotesRepository
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
-import app.metanotes.data.PendingTaskDelete
-import app.metanotes.data.TaskUndo
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
@@ -79,7 +77,6 @@ class TasksViewModel @Inject constructor(
     private val repo: TasksRepository,
     private val settings: AppSettings,
     private val scheduler: SyncScheduler,
-    private val undo: TaskUndo,
     private val ticks: TaskTicks,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
@@ -146,19 +143,6 @@ class TasksViewModel @Inject constructor(
      */
     suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, repeat: Repeats.Rule?): Long? =
         repo.add(listId, title, taskTime(date, time), tags, priority, repeat = repeat)
-
-    /** A deletion that "Undo" can still bring back (choice 22). */
-    val pendingDelete: StateFlow<PendingTaskDelete?> = undo.pending
-
-    fun undoDelete(p: PendingTaskDelete) = appScope.launch {
-        repo.undoDelete(p.ids)
-        undo.release(p)
-    }
-
-    fun finishDelete(p: PendingTaskDelete) = appScope.launch {
-        undo.release(p)
-        repo.finishDelete(p.ids)
-    }
 
     /** Now, in milliseconds (for "late"). */
     fun now(): Long = Instant.now().toEpochMilli()

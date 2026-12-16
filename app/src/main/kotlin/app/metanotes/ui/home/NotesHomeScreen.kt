@@ -29,14 +29,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,12 +50,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.common.syncLine
 import app.metanotes.ui.theme.LocalExtraColors
 import app.metanotes.data.HomeLayout
 import app.metanotes.data.db.AccountType
 import app.metanotes.ui.common.folderLabel
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** The notes home: search bar, folder chips, the notes as a grid or a list, the + button and the folders drawer. */
@@ -80,26 +75,9 @@ fun NotesHomeScreen(
     val banner by vm.banner.collectAsStateWithLifecycle()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     // Back closes the open drawer instead of leaving the app; with a folder shown, it goes back to All notes.
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && filter != NoteFilter.All) { vm.setFilter(NoteFilter.All) }
-
-    val deletedText = stringResource(R.string.note_deleted)
-    val undoText = stringResource(R.string.undo)
-    // One Undo bar per deleted note. Taking it clears the offer; the bar keeps showing (collect waits for it).
-    LaunchedEffect(Unit) {
-        vm.pendingDelete.filterNotNull().collect {
-            val p = vm.takePendingDelete() ?: return@collect
-            var undone = false
-            try {
-                undone = snackbar.showSnackbar(deletedText, undoText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
-            } finally {
-                // Leaving the screen while the bar shows also ends the chance to undo.
-                if (undone) vm.undo(p) else vm.finishDeletes(p)
-            }
-        }
-    }
 
     val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     ModalNavigationDrawer(
@@ -127,7 +105,7 @@ fun NotesHomeScreen(
         },
     ) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { UndoBar() },
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = { vm.newNote(onOpenNote) },

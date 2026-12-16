@@ -1,12 +1,15 @@
 package app.metanotes.di
 
 import android.content.Context
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import app.metanotes.data.Clock
+import app.metanotes.data.UndoTime
 import app.metanotes.data.db.NotesDatabase
 import app.metanotes.pictures.PictureFiles
 import java.io.File
@@ -67,4 +70,13 @@ object AppModule {
     /** The phone's time zone as it is at each call (it can change while the app runs). */
     @Provides
     fun timeZone(): app.metanotes.data.TimeZoneSource = app.metanotes.data.TimeZoneSource { java.time.ZoneId.systemDefault() }
+
+    /** The Undo bar shows 10 seconds, or as long as "Time to take action" in the phone's accessibility settings says. */
+    @Provides
+    fun undoTime(@ApplicationContext context: Context): UndoTime = UndoTime {
+        val shown = 10_000
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        if (Build.VERSION.SDK_INT < 29 || manager == null) shown.toLong()
+        else manager.getRecommendedTimeoutMillis(shown, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong()
+    }
 }

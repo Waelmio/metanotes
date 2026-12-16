@@ -355,7 +355,8 @@ class TasksSync @Inject constructor(
                     return@withTransaction
                 }
                 val n = when {
-                    cur.state == TaskState.DELETED -> cur.copy(href = href, etag = etag).also { sendAgain = true }
+                    cur.state == TaskState.DELETED ->
+                        cur.copy(href = href, etag = etag, baseIcs = if (cur.ics == sent.ics) null else sent.ics).also { sendAgain = true }
                     cur.editCounter != sent.editCounter -> cur.copy(href = href, etag = etag, baseIcs = sent.ics, state = TaskState.DIRTY).also { sendAgain = true }
                     else -> cur.copy(href = href, etag = etag, baseIcs = null, state = TaskState.SYNCED)
                 }
@@ -442,11 +443,16 @@ class TasksSync @Inject constructor(
         private suspend fun recreate(row: TaskEntity): Boolean {
             db.withTransaction {
                 val cur = tasks.get(row.id) ?: return@withTransaction
-                if (cur.state == TaskState.DELETED) tasks.delete(cur.id)
+                if (cur.state == TaskState.DELETED) goneThere(cur)
                 else tasks.update(cur.copy(href = null, etag = null, baseIcs = null, state = TaskState.NEW))
             }
             issues.reportTask(accountId, row.id, SyncIssueKind.RECREATED, "Deleted on the server while changed here: sent again as a new task")
             return true
+        }
+
+        /** Deleted on both sides. While "Task deleted · Undo" shows here it is kept: an Undo sends it as a new task. */
+        private suspend fun goneThere(t: TaskEntity) {
+            if (holds.isHeld(t.id)) tasks.update(t.copy(href = null, etag = null, baseIcs = null)) else tasks.delete(t.id)
         }
 
         private suspend fun failed(row: TaskEntity, e: BackendException) {
@@ -514,7 +520,7 @@ class TasksSync @Inject constructor(
             val did = db.withTransaction {
                 val row = tasks.byHref(accountId, href) ?: return@withTransaction false
                 when {
-                    row.state == TaskState.DELETED -> tasks.delete(row.id)
+                    row.state == TaskState.DELETED -> goneThere(row)
                     row.state == TaskState.DIRTY || row.conflictIcs != null -> {
                         val ics = row.conflictIcs ?: row.ics
                         val f = TaskFields.of(ics, zone.zone())

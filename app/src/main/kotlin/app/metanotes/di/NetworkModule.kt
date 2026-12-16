@@ -12,7 +12,6 @@ import app.metanotes.backend.NextcloudLogin
 import app.metanotes.data.CredentialsStore
 import app.metanotes.data.DeleteHolds
 import app.metanotes.data.SyncRequests
-import app.metanotes.data.UndoDelete
 import app.metanotes.sync.AccountBackends
 import app.metanotes.sync.BackendProvider
 import app.metanotes.sync.LocalNetwork
@@ -84,7 +83,7 @@ abstract class BackendModule {
     abstract fun autoNetwork(impl: app.metanotes.sync.WifiRule): app.metanotes.sync.AutoNetwork
 
     @Binds
-    abstract fun deleteHolds(impl: UndoDelete): DeleteHolds
+    abstract fun deleteHolds(impl: app.metanotes.data.NoteHolds): DeleteHolds
 
     @Binds
     abstract fun tasksBackendProvider(impl: AccountBackends): app.metanotes.sync.TasksBackendProvider
@@ -93,5 +92,5 @@ abstract class BackendModule {
     abstract fun tasksSyncStep(impl: app.metanotes.sync.TasksSync): app.metanotes.sync.TasksSyncStep
 
     @Binds
-    abstract fun taskDeleteHolds(impl: app.metanotes.data.TaskUndo): app.metanotes.data.TaskDeleteHolds
+    abstract fun taskDeleteHolds(impl: app.metanotes.data.TaskHolds): app.metanotes.data.TaskDeleteHolds
 }

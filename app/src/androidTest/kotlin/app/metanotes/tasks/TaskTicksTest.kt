@@ -9,8 +9,11 @@ import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.backend.ical.Repeats
 import app.metanotes.data.Clock
+import app.metanotes.data.NoteHolds
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.TaskHolds
 import app.metanotes.data.TasksRepository
+import app.metanotes.data.Undo
 import app.metanotes.data.db.NotesDatabase
 import app.metanotes.data.db.TaskListEntity
 import java.time.LocalDate
@@ -42,7 +45,7 @@ class TaskTicksTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), NotesDatabase::class.java).build()
         val clock = Clock { System.currentTimeMillis() }
         repo = TasksRepository(db, clock)
-        ticks = TaskTicks(repo, scope)
+        ticks = TaskTicks(repo, Undo(NotesRepository(db, clock), repo, NoteHolds(), TaskHolds(), { 10_000 }, scope), scope)
         listId = db.taskLists().insert(TaskListEntity(accountId = NotesRepository(db, clock).createLocalAccount(), name = "Home"))
     }
 

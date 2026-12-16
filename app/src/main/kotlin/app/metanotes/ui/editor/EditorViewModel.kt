@@ -3,6 +3,7 @@ package app.metanotes.ui.editor
 import android.content.Context
 import app.metanotes.backend.ServerInfo
 import app.metanotes.data.AppSettings
+import app.metanotes.data.Undo
 import app.metanotes.data.db.AccountType
 import app.metanotes.pictures.AddResult
 import app.metanotes.pictures.PictureStore
@@ -21,8 +22,6 @@ import androidx.lifecycle.viewModelScope
 import app.metanotes.R
 import app.metanotes.data.EditBase
 import app.metanotes.data.NotesRepository
-import app.metanotes.data.PendingDelete
-import app.metanotes.data.UndoDelete
 import app.metanotes.data.db.NoteEntity
 import app.metanotes.data.db.NoteState
 import app.metanotes.di.ApplicationScope
@@ -49,7 +48,7 @@ import kotlinx.coroutines.launch
 class EditorViewModel @AssistedInject constructor(
     @Assisted val noteId: Long,
     private val repo: NotesRepository,
-    private val undoDelete: UndoDelete,
+    private val undo: Undo,
     private val settings: AppSettings,
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val pictureStore: PictureStore,
@@ -230,14 +229,12 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
-    /** Deletes the note; the notes list then offers Undo. */
+    /** Deletes the note; the screen gone back to then offers Undo. */
     fun delete(then: () -> Unit) {
         val save = saver.saveNow(appScope)
         viewModelScope.launch {
             save.join()
-            val before = repo.delete(noteId)
-            if (before != null && editor?.text?.isNotBlank() == true) undoDelete.offer(PendingDelete(noteId, before))
-            else repo.finishDeletes()
+            appScope.launch { undo.deleteNote(noteId) }.join()
             then()
         }
     }

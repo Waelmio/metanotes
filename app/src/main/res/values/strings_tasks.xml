@@ -116,7 +116,16 @@
         <item quantity="one">Delete this task and its subtask?</item>
         <item quantity="other">Delete this task and its %d subtasks?</item>
     </plurals>
-    <string name="task_deleted">Task deleted</string>
+    <plurals name="tasks_deleted">
+        <item quantity="one">Task deleted</item>
+        <item quantity="other">%1$d tasks deleted</item>
+    </plurals>
+    <plurals name="tasks_completed">
+        <item quantity="one">Task completed</item>
+        <item quantity="other">%1$d tasks completed</item>
+    </plurals>
+    <!-- A repeating task was ticked: %1$s is its next date -->
+    <string name="task_done_next">Done. Next: %1$s</string>
     <string name="task_title_hint">Title</string>
     <string name="task_notes_hint">Add notes</string>
     <string name="add_subtask">Add subtask</string>

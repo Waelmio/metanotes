@@ -5,8 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.metanotes.data.AppSettings
 import app.metanotes.data.HomeLayout
 import app.metanotes.data.NotesRepository
-import app.metanotes.data.PendingDelete
-import app.metanotes.data.UndoDelete
+import app.metanotes.data.Undo
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.NoteState
 import app.metanotes.data.db.NoteSummary
@@ -82,7 +81,7 @@ data class HomeState(
 class HomeViewModel @Inject constructor(
     private val repo: NotesRepository,
     private val settings: AppSettings,
-    private val undoDelete: UndoDelete,
+    private val undo: Undo,
     private val notesSync: NotesSync,
     private val scheduler: SyncScheduler,
     network: NetworkMonitor,
@@ -132,8 +131,6 @@ class HomeViewModel @Inject constructor(
     val filter: StateFlow<NoteFilter> = _filter
 
     val layout: StateFlow<HomeLayout> = settings.homeLayout.stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout.GRID)
-
-    val pendingDelete: StateFlow<PendingDelete?> = undoDelete.pending
 
     private val cards = account.filterNotNull().flatMapLatest { repo.summaries(it.id) }
         .map { list -> list.map { NoteCard(it, NotePreview.of(it.preview)) } }
@@ -195,21 +192,6 @@ class HomeViewModel @Inject constructor(
         open(id)
     }
 
-    // ---- delete with Undo ----
-
-    /** The Undo bar is being shown for [p]: from now on it is this screen's to finish. */
-    fun takePendingDelete(): PendingDelete? = undoDelete.take()
-
-    fun undo(p: PendingDelete) = appScope.launch {
-        repo.undoDelete(p.noteId, p.previous)
-        undoDelete.release(p.noteId)
-    }
-
-    fun finishDeletes(p: PendingDelete) = appScope.launch {
-        undoDelete.release(p.noteId)
-        repo.finishDeletes()
-    }
-
     // ---- folders ----
 
     fun createFolder(path: String) = viewModelScope.launch {
@@ -229,7 +211,7 @@ class HomeViewModel @Inject constructor(
 
     fun deleteFolder(path: String, deleteNotes: Boolean) = viewModelScope.launch {
         val acc = account.value ?: return@launch
-        repo.deleteFolder(acc.id, path, deleteNotes)
+        appScope.launch { undo.deleteFolder(acc.id, path, deleteNotes) }.join()
         val f = _filter.value
         if (f is NoteFilter.Folder && (f.path == path || f.path.startsWith("$path/"))) _filter.value = NoteFilter.All
     }

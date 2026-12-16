@@ -408,9 +408,7 @@ class NotesSync @Inject constructor(
                 val now = notes.get(sent.id) ?: return@withTransaction // logged out, or dropped while sending
                 val folder = NotesRepository.normalizeFolder(r.folder)
                 val updated = when {
-                    // Deleted meanwhile: keep the deletion, now with the server's id and version.
-                    now.state == NoteState.DELETED -> now.copy(remoteId = r.remoteId, etag = r.etag)
-                    now.editCounter == sent.editCounter -> now.copy(
+                    now.state != NoteState.DELETED && now.editCounter == sent.editCounter -> now.copy(
                         title = if (text == sent.content) now.title else NoteTitle.of(text),
                         content = if (text == sent.content) now.content else StoredText.encode(text),
                         remoteId = r.remoteId,
@@ -423,7 +421,8 @@ class NotesSync @Inject constructor(
                     else -> now.copy(
                         remoteId = r.remoteId,
                         etag = r.etag,
-                        state = NoteState.DIRTY,
+                        // Deleted meanwhile: it stays deleted, now with the server's version (Undo then compares with it).
+                        state = if (now.state == NoteState.DELETED) NoteState.DELETED else NoteState.DIRTY,
                         baseContent = if (r.error) now.baseContent else StoredText.encode(r.content),
                         baseFolder = folder,
                         baseFavourite = r.favourite,
@@ -510,7 +509,7 @@ class NotesSync @Inject constructor(
             val again = db.withTransaction {
                 val now = notes.get(id) ?: return@withTransaction false
                 if (now.state == NoteState.DELETED) {
-                    notes.delete(id) // deleted on both sides
+                    if (holds.isHeld(id)) goneThere(now) else notes.delete(id) // deleted on both sides
                     return@withTransaction false
                 }
                 notes.update(asNew(now))
@@ -519,6 +518,12 @@ class NotesSync @Inject constructor(
             }
             if (again) issues.report(accountId, id, SyncIssueKind.RECREATED, "Deleted on the server while changed here: sent again as a new note")
             return again
+        }
+
+        /** Deleted on the server while "Note deleted · Undo" shows here: an Undo sends it as a new note. */
+        private suspend fun goneThere(n: NoteEntity) {
+            notes.update(asNew(n).copy(state = NoteState.DELETED))
+            db.attachments().sendAgain(n.id)
         }
 
         /** The server's current version of a note, to settle a refused change; null if it can't be had now. */
@@ -628,7 +633,10 @@ class NotesSync @Inject constructor(
                 when (ref.state) {
                     // Unchanged on the phone, or deleted on both sides: nothing to keep.
                     NoteState.SYNCED, NoteState.DELETED -> {
-                        if (ref.state == NoteState.DELETED && holds.isHeld(ref.id)) continue
+                        if (ref.state == NoteState.DELETED && holds.isHeld(ref.id)) {
+                            notes.get(ref.id)?.let { goneThere(it) }
+                            continue
+                        }
                         notes.delete(ref.id)
                         removed++
                     }

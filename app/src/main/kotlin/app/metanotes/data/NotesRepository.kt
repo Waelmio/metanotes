@@ -31,6 +31,7 @@ class NotesRepository @Inject constructor(
     private val db: NotesDatabase,
     private val clock: Clock,
     private val syncRequests: SyncRequests = SyncRequests { },
+    private val holds: DeleteHolds = DeleteHolds { false },
 ) {
     private val accounts = db.accounts()
     private val notes = db.notes()
@@ -299,18 +300,54 @@ class NotesRepository @Inject constructor(
         note.state
     }
 
-    suspend fun undoDelete(id: Long, previous: NoteState) = notes.setState(id, previous)
+    suspend fun undoDelete(id: Long, previous: NoteState) {
+        val send = db.withTransaction { bringBack(id, previous) }
+        if (send) requestSync()
+    }
+
+    /** "Undo" for [gone]: its folders and notes come back as they were. */
+    suspend fun undoDelete(gone: Undoable.NotesDeleted) {
+        db.withTransaction {
+            if (accounts.get(gone.accountId) == null) return@withTransaction // logged out meanwhile
+            for (f in gone.folders) folders.insert(FolderEntity(gone.accountId, f))
+            for ((id, previous) in gone.notes) bringBack(id, previous)
+        }
+        requestSync()
+    }
+
+    /**
+     * A deleted note returns, with the state that fits what sync did to its row meanwhile: it may have got its
+     * server id just then (it is compared and sent again, not made twice), or the server may have deleted it too
+     * (it is sent as a new note). Returns true if there is something for sync to do.
+     */
+    private suspend fun bringBack(id: Long, previous: NoteState): Boolean {
+        val n = notes.get(id) ?: return false
+        if (n.state != NoteState.DELETED) return false
+        val account = accounts.get(n.accountId) ?: return false
+        val state = when {
+            previous == NoteState.CONFLICT_COPY -> NoteState.CONFLICT_COPY
+            account.type == AccountType.LOCAL -> NoteState.SYNCED
+            n.remoteId == null -> NoteState.NEW
+            previous == NoteState.SYNCED -> NoteState.SYNCED
+            else -> NoteState.DIRTY
+        }
+        notes.setState(id, state)
+        // A list read meanwhile passed over this note: read the whole list again, in case the server's copy changed.
+        if (state == NoteState.SYNCED && account.type != AccountType.LOCAL) {
+            accounts.update(account.copy(listEtag = null, lastModified = null, chunkCursor = null))
+        }
+        return state != NoteState.CONFLICT_COPY
+    }
 
     /**
      * The Undo time is over: removes deleted notes for good where nothing needs to be told to a server (every
      * deleted note of a local account, and deleted notes that never reached the server), and asks sync to send
-     * the other deletions.
+     * the other deletions. Notes an Undo bar still offers are left alone.
      */
     suspend fun finishDeletes() {
         val account = db.withTransaction {
             val account = accounts.current() ?: return@withTransaction null
-            if (account.type == AccountType.LOCAL) notes.purgeDeleted(account.id)
-            else for (id in notes.deletedUnsent(account.id)) notes.delete(id)
+            for (id in notes.deletedUnsent(account.id)) if (!holds.isHeld(id)) notes.delete(id)
             account
         }
         if (account != null) requestSync(account)
@@ -351,15 +388,24 @@ class NotesRepository @Inject constructor(
     /**
      * Deletes a folder and its sub-folders; their notes are deleted too, or moved to "No folder". Notes that are
      * read-only on the server can be neither deleted nor moved: they stay (and so does their folder).
+     * [hold] is told the notes before they are marked deleted. Returns what went, for [undoDelete].
      */
-    suspend fun deleteFolder(accountId: Long, path: String, deleteNotes: Boolean) = db.withTransaction {
+    suspend fun deleteFolder(
+        accountId: Long,
+        path: String,
+        deleteNotes: Boolean,
+        hold: (List<Long>) -> Unit = {},
+    ): Undoable.NotesDeleted = db.withTransaction {
         val p = normalizeFolder(path)
-        if (p.isEmpty()) return@withTransaction
-        for (n in notes.inFolder(accountId, p)) {
-            if (n.readOnly) continue
+        if (p.isEmpty()) return@withTransaction Undoable.NotesDeleted(accountId, emptyMap())
+        val inside = notes.inFolder(accountId, p).filter { !it.readOnly && it.state != NoteState.DELETED }
+        if (deleteNotes) hold(inside.map { it.id })
+        for (n in inside) {
             if (deleteNotes) notes.setState(n.id, NoteState.DELETED) else notes.update(changed(n).copy(folder = ""))
         }
+        val paths = folders.pathsInTree(accountId, p)
         folders.deleteTree(accountId, p)
+        Undoable.NotesDeleted(accountId, if (deleteNotes) inside.associate { it.id to it.state } else emptyMap(), paths)
     }.also { finishDeletes() }
 
     suspend fun notesInFolder(accountId: Long, path: String): Int =

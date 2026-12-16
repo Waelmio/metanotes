@@ -1,6 +1,7 @@
 package app.metanotes.tasks
 
 import app.metanotes.data.TasksRepository
+import app.metanotes.data.Undo
 import app.metanotes.di.ApplicationScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,6 +25,7 @@ enum class TickAnswer { ALL, ONLY_THIS, CANCEL }
 @Singleton
 class TaskTicks @Inject constructor(
     private val repo: TasksRepository,
+    private val undo: Undo,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val asking = MutableStateFlow<TickQuestion?>(null)
@@ -31,7 +33,7 @@ class TaskTicks @Inject constructor(
 
     fun setDone(id: Long, done: Boolean): Job = scope.launch {
         val open = if (done) repo.openSubtasksWhenTicked(id) else 0
-        if (open == 0) repo.setDone(id, done)
+        if (open == 0) tick(id, done)
         else asking.value = TickQuestion(id, repo.task(id)?.summary.orEmpty(), open)
     }
 
@@ -39,6 +41,12 @@ class TaskTicks @Inject constructor(
         val q = asking.value ?: return null
         asking.value = null
         if (answer == TickAnswer.CANCEL) return null
-        return scope.launch { repo.setDone(q.taskId, true, withSubtasks = answer == TickAnswer.ALL) }
+        return scope.launch { tick(q.taskId, true, withSubtasks = answer == TickAnswer.ALL) }
+    }
+
+    /** Completing offers Undo; opening a task again needs none (tick it). */
+    private suspend fun tick(id: Long, done: Boolean, withSubtasks: Boolean = true) {
+        val tick = repo.setDone(id, done, withSubtasks)
+        if (!done) undo.reopened(id) else if (tick != null) undo.completed(tick)
     }
 }

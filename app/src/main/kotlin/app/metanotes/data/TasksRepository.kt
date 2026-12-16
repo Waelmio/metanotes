@@ -37,6 +37,7 @@ class TasksRepository @Inject constructor(
     private val clock: Clock,
     private val syncRequests: SyncRequests = SyncRequests { },
     private val zone: TimeZoneSource = TimeZoneSource { ZoneId.systemDefault() },
+    private val holds: TaskDeleteHolds = TaskDeleteHolds { false },
 ) {
     private val lists = db.taskLists()
     private val tasks = db.tasks()
@@ -159,8 +160,14 @@ class TasksRepository @Inject constructor(
      * Ticks or unticks a task (choice 11 and 16). Ticking a repeating task with a simple rule moves it to its
      * next date instead and unticks its subtasks, for the next round; ticking any other task also ticks its open subtasks, unless [withSubtasks] is false (the app asks,
      * see [openSubtasksWhenTicked]); unticking a subtask unticks the tasks above it.
+     * Returns what changed, for [undoTick]; null if nothing did.
      */
-    suspend fun setDone(id: Long, done: Boolean, withSubtasks: Boolean = true) {
+    suspend fun setDone(id: Long, done: Boolean, withSubtasks: Boolean = true): Tick? {
+        val changes = mutableListOf<TickedTask>()
+        var movedTo: LocalDate? = null
+        suspend fun change(x: TaskEntity, edit: (String) -> String) {
+            if (editInside(x.id, edit) != null) changes += TickedTask(x, tasks.get(x.id)!!.ics)
+        }
         val listId = db.withTransaction {
             val t = tasks.get(id) ?: return@withTransaction null
             val now = Instant.ofEpochMilli(clock.now())
@@ -168,7 +175,7 @@ class TasksRepository @Inject constructor(
                 val v = VTodo.parse(t.ics, zone.zone()) ?: return@withTransaction null
                 val next = movesTo(v)
                 if (next != null) {
-                    editInside(id) { ics ->
+                    change(t) { ics ->
                         var s = ICalEdit.rrule(ics, next.rrule)
                         v.due?.let { s = ICalEdit.due(s, it.plusDays(next.days, zone.zone())) }
                         v.start?.let { s = ICalEdit.start(s, it.plusDays(next.days, zone.zone())) }
@@ -178,21 +185,44 @@ class TasksRepository @Inject constructor(
                         // Its reminders up to now are dealt with, also the next date's when that is past too.
                         tasks.update(it.copy(snoozedUntil = null, remindingFor = null, alarmsHandledUntil = maxOf(it.alarmsHandledUntil, now.toEpochMilli())))
                     }
-                    for (sub in allSubtasks(t)) if (sub.done) editInside(sub.id) { ICalEdit.done(it, false, now) }
+                    for (sub in allSubtasks(t)) if (sub.done) change(sub) { ICalEdit.done(it, false, now) }
+                    movedTo = tasks.get(id)?.dueDay?.let(LocalDate::ofEpochDay)
                 } else {
-                    editInside(id) { ICalEdit.done(it, true, now) }
-                    if (withSubtasks) for (sub in openSubtasks(t)) editInside(sub.id) { ICalEdit.done(it, true, now) }
+                    change(t) { ICalEdit.done(it, true, now) }
+                    if (withSubtasks) for (sub in openSubtasks(t)) change(sub) { ICalEdit.done(it, true, now) }
                 }
             } else {
-                editInside(id) { ICalEdit.done(it, false, now) }
+                change(t) { ICalEdit.done(it, false, now) }
                 var parent = t.parentUid?.let { tasks.byUid(t.listId, it) }
                 val seen = mutableSetOf(t.id)
                 while (parent != null && seen.add(parent.id)) {
-                    if (parent.done && parent.state != TaskState.DELETED) editInside(parent.id) { ICalEdit.done(it, false, now) }
+                    if (parent.done && parent.state != TaskState.DELETED) change(parent) { ICalEdit.done(it, false, now) }
                     parent = parent.parentUid?.let { tasks.byUid(parent!!.listId, it) }
                 }
             }
             t.listId
+        } ?: return null
+        changed(listId)
+        return if (changes.isEmpty()) null else Tick(changes, movedTo)
+    }
+
+    /**
+     * "Undo" after ticking. A sync may have sent the tick already, or brought in a change made elsewhere: only what
+     * the tick changed (done, and for a repeating task its dates) goes back, on top of the task as it is now, and
+     * that is sent as one more change. A task deleted meanwhile stays deleted.
+     */
+    suspend fun undoTick(tick: Tick) {
+        val listId = db.withTransaction {
+            tick.tasks.mapNotNull { (before, after) ->
+                val now = tasks.get(before.id) ?: return@mapNotNull null
+                val back = TaskMerge.merge(base = after, phone = before.ics, server = now.ics)
+                // Done is what Undo is about, also when it was changed again elsewhere; a date set elsewhere stays.
+                val text = if (TaskMerge.Field.DONE in back.conflicts) TaskMerge.take(back.text, before.ics, listOf(TaskMerge.Field.DONE)) else back.text
+                val list = editInside(before.id) { text } ?: return@mapNotNull null
+                tasks.setAlarmState(before.id, before.alarmsHandledUntil, before.snoozedUntil)
+                tasks.setReminding(before.id, before.remindingFor)
+                list
+            }.firstOrNull()
         } ?: return
         changed(listId)
     }
@@ -236,13 +266,16 @@ class TasksRepository @Inject constructor(
 
     /**
      * Deletes a task and its subtasks (choice 22): they are marked deleted, so "Undo" can bring them back; sync
-     * leaves them alone while [TaskUndo] holds them, and [finishDelete] ends it. Returns the ids deleted.
+     * leaves them alone while [TaskHolds] holds them, and [finishDelete] ends it. [hold] is told the ids before
+     * they are marked. Returns the ids deleted.
      */
-    suspend fun delete(id: Long): List<Long> = db.withTransaction {
+    suspend fun delete(id: Long, hold: (List<Long>) -> Unit = {}): List<Long> = db.withTransaction {
         val t = tasks.get(id) ?: return@withTransaction emptyList()
         val list = lists.get(t.listId) ?: return@withTransaction emptyList()
         if (!list.writable) return@withTransaction emptyList()
+        if (t.state == TaskState.DELETED) return@withTransaction emptyList()
         val all = listOf(t) + allSubtasks(t)
+        hold(all.map { it.id })
         val now = clock.now()
         for (x in all) tasks.update(x.copy(state = TaskState.DELETED, modified = now))
         all.map { it.id }
@@ -290,19 +323,34 @@ class TasksRepository @Inject constructor(
     }
 
     /** "Undo": the tasks come back as they were (changed ones still to be sent). */
-    suspend fun undoDelete(ids: List<Long>) = db.withTransaction {
-        for (id in ids) {
-            val t = tasks.get(id) ?: continue
-            if (t.state != TaskState.DELETED) continue
-            val server = lists.get(t.listId)?.href != null
-            val state = when {
-                !server -> TaskState.SYNCED
-                t.href == null -> TaskState.NEW
-                t.baseIcs != null -> TaskState.DIRTY
-                else -> TaskState.SYNCED
+    suspend fun undoDelete(ids: List<Long>) {
+        var sync = false
+        db.withTransaction {
+            for (id in ids) {
+                val t = tasks.get(id) ?: continue
+                if (t.state != TaskState.DELETED) continue
+                val list = lists.get(t.listId) ?: continue
+                val state = when {
+                    list.href == null -> TaskState.SYNCED
+                    t.href == null -> TaskState.NEW
+                    t.baseIcs != null -> TaskState.DIRTY
+                    else -> TaskState.SYNCED
+                }
+                tasks.update(t.copy(state = state))
+                if (list.href != null) {
+                    sync = true
+                    // A list read meanwhile passed over this task: compare the whole list again, in case it changed there.
+                    if (state == TaskState.SYNCED && list.syncToken != null) lists.update(list.copy(syncToken = null))
+                }
             }
-            tasks.update(t.copy(state = state))
         }
+        if (sync) syncRequests.changed()
+    }
+
+    /** At the app's start: deletions whose Undo bar went with the app, of tasks no server knows, are final. */
+    suspend fun finishDeletes() = db.withTransaction {
+        val a = db.accounts().current() ?: return@withTransaction
+        for (id in tasks.deletedUnsent(a.id)) if (!holds.isHeld(id)) tasks.delete(id)
     }
 
     /** The Undo bar is gone: deletions on this phone only are final now; the others are sent by the next sync. */
@@ -370,6 +418,12 @@ class TasksRepository @Inject constructor(
         val CONFLICT_KINDS = listOf(SyncIssueKind.TWO_VERSIONS.name, SyncIssueKind.REFUSED.name)
     }
 }
+
+/** A task as it was [before] a tick, and its text right [after] it. */
+data class TickedTask(val before: TaskEntity, val after: String)
+
+/** What one tick changed: the task first, then its subtasks. [movedTo]: the next date, for a repeating task that moved on. */
+data class Tick(val tasks: List<TickedTask>, val movedTo: LocalDate? = null)
 
 /** The phone's time zone, replaceable in tests. */
 fun interface TimeZoneSource {

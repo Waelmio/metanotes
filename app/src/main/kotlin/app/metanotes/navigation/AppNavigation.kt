@@ -11,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
+import app.metanotes.ui.common.WithUndoBar
 import app.metanotes.ui.home.MainTab
 import app.metanotes.ui.home.MainTabs
 import app.metanotes.ui.tasks.ManageListsScreen
@@ -223,12 +224,16 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
                 })
             }
             entry<SearchPage> { key ->
-                SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+                WithUndoBar {
+                    SearchScreen(onBack = { backStack.close(key) }, onOpenNote = { backStack.open(NoteEditor(it)) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+                }
             }
             entry<Licences> { key -> LicencesScreen(onBack = { backStack.close(key) }) }
             entry<ManageListsPage> { key -> ManageListsScreen(onBack = { backStack.close(key) }) }
             entry<TaskDetail> { key ->
-                TaskDetailScreen(key.taskId, later = key.later, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+                WithUndoBar {
+                    TaskDetailScreen(key.taskId, later = key.later, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
+                }
             }
             entry<NoteEditor> { key ->
                 NoteEditorScreen(

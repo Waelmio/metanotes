@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -66,7 +67,10 @@ import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
+import app.metanotes.ui.common.FillAndScroll
+import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
+import app.metanotes.ui.home.keepsSideSwipes
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.LocalDate
 import sh.calvin.reorderable.ReorderableItem
@@ -228,18 +232,21 @@ private fun ListsView(
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
     val words = dueWords()
     Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val chips = rememberLazyListState()
+        LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ui.lists, key = { it.id }) { l -> ListChip(l, l.id == shown.id) { vm.showList(l.id) } }
             item(key = "manage") { ManageChip(onManageLists) }
         }
-        Box(Modifier.weight(1f)) {
+        PullToSync(enabled = ui.server, Modifier.weight(1f)) {
             if (view.open.isEmpty() && !showCompleted) {
-                AllDone(
-                    title = stringResource(R.string.all_done_in, listName(shown)),
-                    text = if (shown.writable) stringResource(R.string.all_done_text) else null,
-                    completed = view.completed.size,
-                    onShowCompleted = { vm.showCompleted.value = true },
-                )
+                FillAndScroll {
+                    AllDone(
+                        title = stringResource(R.string.all_done_in, listName(shown)),
+                        text = if (shown.writable) stringResource(R.string.all_done_text) else null,
+                        completed = view.completed.size,
+                        onShowCompleted = { vm.showCompleted.value = true },
+                    )
+                }
             } else {
                 val drag = rememberTaskDrag(view.open, shown.id, vm::place)
                 LazyColumn(Modifier.fillMaxSize(), state = drag.listState, contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -248,12 +255,15 @@ private fun ListsView(
                     }
                     items(drag.shown, key = { it.row.id }) { item ->
                         ReorderableItem(drag.reorder, key = item.row.id, enabled = mine) { dragging ->
-                            Surface(
-                                color = if (dragging) c.surfaceVariant else c.background,
-                                shadowElevation = if (dragging) 6.dp else 0.dp,
-                                modifier = if (mine && shown.writable && !item.row.done) with(drag) { dragged(item) } else Modifier,
-                            ) {
-                                TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, onChevron = { vm.toggleSubtasks(item.row) })
+                            // The swipe lies around the drag: once a held task moves, its drag has the finger.
+                            SwipeableTask(item.row.done, enabled = shown.writable && !dragging, onAction = { vm.swiped(item.row, it) }) {
+                                Surface(
+                                    color = if (dragging) c.surfaceVariant else c.background,
+                                    shadowElevation = if (dragging) 6.dp else 0.dp,
+                                    modifier = if (mine && shown.writable && !item.row.done) with(drag) { dragged(item) } else Modifier,
+                                ) {
+                                    TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, onChevron = { vm.toggleSubtasks(item.row) })
+                                }
                             }
                         }
                     }
@@ -268,7 +278,11 @@ private fun ListsView(
                             }
                         }
                         if (showCompleted) items(view.completed, key = { "done-${it.row.id}" }) { item ->
-                            TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, false) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {})
+                            SwipeableTask(done = true, enabled = shown.writable, onAction = { vm.swiped(item.row, it) }) {
+                                Surface(color = c.background) {
+                                    TaskLine(item, null, ui.today, now, use24h, words, shown.writable, onToggle = { vm.setDone(item.row.id, false) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {})
+                                }
+                            }
                         }
                     }
                 }
@@ -339,42 +353,58 @@ private fun ByDateView(ui: TasksUi, filter: DateFilter, vm: TasksViewModel, onOp
     val c = MaterialTheme.colorScheme
     val sections = remember(ui.rows, ui.today, filter) { TaskViews.byDate(ui.rows, ui.today, filter) }
     val tags = remember(ui.rows) { TaskViews.topTags(ui.rows) }
+    Column(Modifier.fillMaxSize()) {
+        val chips = rememberLazyListState()
+        LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(stringResource(R.string.filter_high_priority), filter.highOnly) { vm.toggleHigh() } }
+            items(tags) { t -> FilterChip("#$t", filter.tags.any { it.equals(t, true) }) { vm.toggleTag(t) } }
+        }
+        PullToSync(enabled = ui.server, Modifier.weight(1f)) {
+            if (sections.isEmpty()) {
+                FillAndScroll {
+                    if (filter != DateFilter()) {
+                        Text(stringResource(R.string.nothing_matches), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+                    } else {
+                        AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text), 0) {}
+                    }
+                }
+                return@PullToSync
+            }
+            DateList(ui, sections, vm, onOpenTask)
+        }
+    }
+}
+
+@Composable
+private fun DateList(ui: TasksUi, sections: List<DateSection>, vm: TasksViewModel, onOpenTask: (Long) -> Unit) {
+    val c = MaterialTheme.colorScheme
     val lists = remember(ui.lists) { ui.lists.associateBy { it.id } }
     val now = vm.now()
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
     val words = dueWords()
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(stringResource(R.string.filter_high_priority), filter.highOnly) { vm.toggleHigh() } }
-            items(tags) { t -> FilterChip("#$t", filter.tags.any { it.equals(t, true) }) { vm.toggleTag(t) } }
-        }
-        if (sections.isEmpty()) {
-            if (filter != DateFilter()) {
-                Text(stringResource(R.string.nothing_matches), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
-            } else {
-                AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text), 0) {}
-            }
-            return
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-            for (s in sections) {
-                item(key = "h-${s.group}") {
-                    val label = when (s.group) {
-                        DateGroup.OVERDUE -> stringResource(R.string.group_overdue, s.items.size)
-                        DateGroup.TODAY -> DueText.todayHeading(ui.today, words)
-                        DateGroup.TOMORROW -> stringResource(R.string.group_tomorrow)
-                        DateGroup.LATER -> stringResource(R.string.group_later)
-                        DateGroup.NO_DATE -> stringResource(R.string.group_no_date)
-                    }
-                    Text(
-                        label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        color = if (s.group == DateGroup.OVERDUE) LocalExtraColors.current.attention else c.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp),
-                    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        for (s in sections) {
+            item(key = "h-${s.group}") {
+                val label = when (s.group) {
+                    DateGroup.OVERDUE -> stringResource(R.string.group_overdue, s.items.size)
+                    DateGroup.TODAY -> DueText.todayHeading(ui.today, words)
+                    DateGroup.TOMORROW -> stringResource(R.string.group_tomorrow)
+                    DateGroup.LATER -> stringResource(R.string.group_later)
+                    DateGroup.NO_DATE -> stringResource(R.string.group_no_date)
                 }
-                items(s.items, key = { it.row.id }) { item ->
-                    val list = lists[item.row.listId]
-                    TaskLine(item, list, ui.today, now, use24h, words, list?.writable != false, onToggle = { vm.setDone(item.row.id, true) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {}, dateGroup = s.group)
+                Text(
+                    label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = if (s.group == DateGroup.OVERDUE) LocalExtraColors.current.attention else c.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp),
+                )
+            }
+            items(s.items, key = { it.row.id }) { item ->
+                val list = lists[item.row.listId]
+                val writable = list?.writable != false
+                SwipeableTask(item.row.done, enabled = writable, onAction = { vm.swiped(item.row, it) }) {
+                    Surface(color = c.background) {
+                        TaskLine(item, list, ui.today, now, use24h, words, writable, onToggle = { vm.setDone(item.row.id, true) }, onOpen = { onOpenTask(item.row.id) }, onChevron = {}, dateGroup = s.group)
+                    }
                 }
             }
         }

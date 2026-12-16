@@ -11,6 +11,7 @@ import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
+import app.metanotes.data.Undo
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
 import app.metanotes.data.db.TaskListEntity
@@ -78,6 +79,7 @@ class TasksViewModel @Inject constructor(
     private val settings: AppSettings,
     private val scheduler: SyncScheduler,
     private val ticks: TaskTicks,
+    private val undo: Undo,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -129,6 +131,14 @@ class TasksViewModel @Inject constructor(
 
     // The changes outlive the screen (a tick right before leaving still counts).
     fun setDone(id: Long, done: Boolean) = ticks.setDone(id, done)
+
+    /** A task's row was swiped far enough. Deleting takes its subtasks along, as on the task's page; the bar offers Undo. */
+    fun swiped(row: TaskRow, action: SwipeAction) {
+        when (action) {
+            SwipeAction.TOGGLE_DONE -> setDone(row.id, !row.done)
+            SwipeAction.DELETE -> appScope.launch { undo.deleteTask(row.id) }
+        }
+    }
 
     fun setOrder(o: TaskOrder) = viewModelScope.launch { settings.setTaskOrder(o) }
 

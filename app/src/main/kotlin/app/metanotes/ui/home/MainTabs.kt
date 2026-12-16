@@ -3,6 +3,7 @@ package app.metanotes.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,17 +17,28 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -77,20 +90,61 @@ class MainTabsViewModel @Inject constructor(notes: NotesRepository, tasks: Tasks
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 }
 
-/** The notes home or the Tasks home, with the compact Notes / Tasks bar under them (mockups Main, TasksA). */
+/** What a tab's screen needs to know: whether it is the one shown, and the folders drawer (Notes). */
+class TabPage(val tab: MainTab, val active: Boolean, val drawer: DrawerState)
+
+/**
+ * The notes home and the Tasks home side by side, with the compact Notes / Tasks bar under them (mockups Main,
+ * TasksA). Swiping left or right changes the tab; rows that have swipes of their own keep them. Tapping Notes while
+ * Notes is shown opens the folders.
+ */
 @Composable
-fun MainTabs(content: @Composable (MainTab) -> Unit, vm: MainTabsViewModel = hiltViewModel()) {
+fun MainTabs(content: @Composable (TabPage) -> Unit, vm: MainTabsViewModel = hiltViewModel()) {
     val due by vm.due.collectAsStateWithLifecycle()
-    val tab = vm.tab.collectAsStateWithLifecycle().value ?: return
-    val onTab: (MainTab) -> Unit = vm::show
+    val start = vm.tab.collectAsStateWithLifecycle().value ?: return
+    val pager = rememberPagerState(initialPage = start.ordinal) { MainTab.entries.size }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val shown = MainTab.entries[pager.targetPage]
+    val onTab: (MainTab) -> Unit = { t ->
+        scope.launch {
+            when {
+                drawer.isOpen -> drawer.close()
+                t == MainTab.NOTES && pager.settledPage == t.ordinal -> drawer.open()
+            }
+        }
+        scope.launch { pager.animateScrollToPage(t.ordinal) }
+    }
+    // Remembered for the next start, however the tab was changed.
+    LaunchedEffect(pager.settledPage) { vm.show(MainTab.entries[pager.settledPage]) }
     // Back on Tasks goes to Notes first, as Notes is where the app starts for most.
-    BackHandler(enabled = tab == MainTab.TASKS) { onTab(MainTab.NOTES) }
+    BackHandler(enabled = shown == MainTab.TASKS) { onTab(MainTab.NOTES) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // The bar takes the space of the phone's navigation bar; the screens above don't add it again.
-        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) { content(tab) }
-        BottomBar(tab, due, onTab)
+        HorizontalPager(
+            pager,
+            Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars),
+            userScrollEnabled = !drawer.isOpen,
+            key = { it },
+        ) { page ->
+            val tab = MainTab.entries[page]
+            content(TabPage(tab, active = tab == shown, drawer))
+        }
+        BottomBar(shown, due, onTab)
     }
 }
+
+/** For a row of chips that scrolls sideways: at its end, the rest of the swipe doesn't change the tab. */
+fun Modifier.keepsSideSwipes(row: ScrollableState): Modifier = nestedScroll(
+    object : NestedScrollConnection {
+        private val scrolls get() = row.canScrollForward || row.canScrollBackward
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+            if (scrolls) Offset(available.x, 0f) else Offset.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+            if (scrolls) Velocity(available.x, 0f) else Velocity.Zero
+    },
+)
 
 @Composable
 private fun BottomBar(tab: MainTab, due: Int, onTab: (MainTab) -> Unit) {

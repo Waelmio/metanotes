@@ -206,9 +206,10 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
         ),
         entryProvider = entryProvider {
             entry<NotesHome> {
-                MainTabs(content = { t ->
-                    when (t) {
+                MainTabs(content = { page ->
+                    when (page.tab) {
                         MainTab.NOTES -> NotesHomeScreen(
+                            page,
                             onOpenNote = { backStack.open(NoteEditor(it)) },
                             onOpenSettings = { backStack.open(Settings) },
                             onOpenSyncStatus = { backStack.open(SyncStatusPage) },

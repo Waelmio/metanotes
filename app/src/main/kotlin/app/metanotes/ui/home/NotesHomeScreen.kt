@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,6 +48,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import app.metanotes.ui.common.FillAndScroll
+import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.common.syncLine
 import app.metanotes.ui.theme.LocalExtraColors
@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 /** The notes home: search bar, folder chips, the notes as a grid or a list, the + button and the folders drawer. */
 @Composable
 fun NotesHomeScreen(
+    page: TabPage,
     onOpenNote: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSyncStatus: () -> Unit = {},
@@ -73,15 +74,17 @@ fun NotesHomeScreen(
     val account by vm.account.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val banner by vm.banner.collectAsStateWithLifecycle()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawer = page.drawer
     val scope = rememberCoroutineScope()
     // Back closes the open drawer instead of leaving the app; with a folder shown, it goes back to All notes.
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = !drawer.isOpen && filter != NoteFilter.All) { vm.setFilter(NoteFilter.All) }
+    BackHandler(enabled = page.active && !drawer.isOpen && filter != NoteFilter.All) { vm.setFilter(NoteFilter.All) }
 
     val waitsForWifi by vm.waitsForWifi.collectAsStateWithLifecycle()
     ModalNavigationDrawer(
         drawerState = drawer,
+        // Never opened by a swipe (that changes the tab); once open, a swipe or a tap beside it closes it.
+        gesturesEnabled = drawer.isOpen,
         drawerContent = {
             FoldersDrawer(
                 state = state,
@@ -129,18 +132,23 @@ fun NotesHomeScreen(
                 banner?.let { Banner(it, onOpenSyncStatus) }
                 Chips(state, filter, onSelect = vm::setFilter, onFolders = { scope.launch { drawer.open() } })
                 val bottom = padding.calculateBottomPadding() + 96.dp
-                when {
-                    !state.loaded -> Unit
-                    state.totalNotes == 0 && filter == NoteFilter.All ->
-                        EmptyNotes(Modifier.weight(1f), stringResource(R.string.empty_title), stringResource(R.string.empty_local))
-                    state.sections.isEmpty() -> EmptyNotes(
-                        Modifier.weight(1f),
-                        stringResource(if (filter == NoteFilter.Favourites) R.string.empty_favourites_title else R.string.empty_folder_title),
-                        stringResource(if (filter == NoteFilter.Favourites) R.string.empty_favourites else R.string.empty_folder),
-                        picture = false,
-                    )
-                    layout == HomeLayout.GRID -> NotesGrid(state, filter, bottom, onOpenNote)
-                    else -> NotesList(state, filter, bottom, onOpenNote)
+                PullToSync(enabled = account?.type == AccountType.NEXTCLOUD, Modifier.weight(1f)) {
+                    when {
+                        !state.loaded -> Unit
+                        state.totalNotes == 0 && filter == NoteFilter.All -> FillAndScroll {
+                            EmptyNotes(Modifier.fillMaxSize(), stringResource(R.string.empty_title), stringResource(R.string.empty_local))
+                        }
+                        state.sections.isEmpty() -> FillAndScroll {
+                            EmptyNotes(
+                                Modifier.fillMaxSize(),
+                                stringResource(if (filter == NoteFilter.Favourites) R.string.empty_favourites_title else R.string.empty_folder_title),
+                                stringResource(if (filter == NoteFilter.Favourites) R.string.empty_favourites else R.string.empty_folder),
+                                picture = false,
+                            )
+                        }
+                        layout == HomeLayout.GRID -> NotesGrid(state, filter, bottom, onOpenNote)
+                        else -> NotesList(state, filter, bottom, onOpenNote)
+                    }
                 }
             }
         }
@@ -247,9 +255,10 @@ private fun Chips(state: HomeState, filter: NoteFilter, onSelect: (NoteFilter) -
         is NoteFilter.Folder -> if ('/' in filter.path) listOf(filter) else emptyList()
         else -> emptyList()
     }
+    val scroll = rememberScrollState()
     val chips = listOf(NoteFilter.All) + extra + top.map { NoteFilter.Folder(it) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().keepsSideSwipes(scroll).horizontalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Chip(stringResource(R.string.folders), selected = false, icon = R.drawable.ic_folder, onClick = onFolders)

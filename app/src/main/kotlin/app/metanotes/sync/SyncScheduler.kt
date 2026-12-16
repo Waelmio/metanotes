@@ -85,9 +85,15 @@ class SyncScheduler @Inject constructor(
      * The user asked for a sync ("Sync now", or a login that needs one): runs now, outside WorkManager (the result
      * shows on screen). Waiting for Wi-Fi, it asks first; offline it just tries, so the answer says what is wrong.
      */
-    fun syncNow(): Job = scope.launch {
-        if (auto.waitingNow()) _askWithoutWifi.value = true
-        else run(fromWorker = false, anyNetwork = true)
+    fun syncNow(): Job = scope.launch { refresh() }
+
+    /** [syncNow], waiting for its result; null if the question about Wi-Fi is asked instead. */
+    suspend fun refresh(): SyncResult? {
+        if (auto.waitingNow()) {
+            _askWithoutWifi.value = true
+            return null
+        }
+        return run(fromWorker = false, anyNetwork = true)
     }
 
     /** The answer to [askWithoutWifi]. Yes: this one sync may use any network. */

@@ -38,7 +38,6 @@ import app.metanotes.backend.ical.Reminders
 import app.metanotes.data.AppSettings
 import app.metanotes.data.PriorityLook
 import app.metanotes.data.QuickAddSuggestions
-import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.AccountEntity
 import app.metanotes.data.db.AccountType
@@ -72,7 +71,6 @@ class TasksSettingsViewModel @Inject constructor(
         accountId.value = id
     }
 
-    val view: StateFlow<TaskView> = settings.taskView.stateIn(viewModelScope, SharingStarted.Eagerly, TaskView.LISTS)
     val defaultList: StateFlow<Long?> = settings.defaultTaskList.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -93,7 +91,6 @@ class TasksSettingsViewModel @Inject constructor(
     fun canRingExactly() = reminders.canRingExactly()
     fun notificationsOn() = notifier.enabled()
 
-    fun setView(v: TaskView) = viewModelScope.launch { settings.setTaskView(v) }
     fun setDefaultList(id: Long) = viewModelScope.launch { settings.setDefaultTaskList(id) }
     fun turnOn(id: Long) = appScope.launch { tasks.turnOn(id) }
     fun turnOff(id: Long) = appScope.launch { tasks.turnOff(id) }
@@ -105,7 +102,6 @@ class TasksSettingsViewModel @Inject constructor(
 fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hiltViewModel()) {
     vm.follow(account.id)
     val c = MaterialTheme.colorScheme
-    val view by vm.view.collectAsStateWithLifecycle()
     val lists by vm.lists.collectAsStateWithLifecycle()
     val defaultId by vm.defaultList.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
@@ -133,13 +129,6 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             Modifier.weight(1f),
         )
         androidx.compose.material3.Switch(checked = true, onCheckedChange = null)
-    }
-    SettingRow {
-        Label(stringResource(R.string.settings_default_task_view), null, Modifier.weight(1f))
-        Segmented(
-            listOf(stringResource(R.string.task_view_lists), stringResource(R.string.task_view_by_date)),
-            if (view == TaskView.LISTS) 0 else 1,
-        ) { vm.setView(if (it == 0) TaskView.LISTS else TaskView.BY_DATE) }
     }
     val current = lists.firstOrNull { it.id == defaultId } ?: lists.firstOrNull()
     if (current != null) {

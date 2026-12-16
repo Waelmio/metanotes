@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.metanotes.backend.ical.Reminders
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,9 +26,6 @@ enum class SyncInterval(val minutes: Long?) { MIN_15(15), HOUR(60), OFF(null) }
  * (every note opens in Full text mode).
  */
 enum class MarkdownSymbols { CURRENT_LINE, ALWAYS }
-
-/** The Tasks home's view: one list at a time, or every list by due date. */
-enum class TaskView { LISTS, BY_DATE }
 
 /** The order of tasks inside a list: by due date, or the one set by dragging. */
 enum class TaskOrder { DUE, MINE }
@@ -110,14 +108,7 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[allPicturesKey] = value }
     }
 
-    private val taskViewKey = stringPreferencesKey("task_view")
     private val tasksTabKey = booleanPreferencesKey("tasks_tab")
-
-    /**
-     * The Tasks home's view: switched in its header and remembered; Settings' "Default task view" is the same
-     * setting (choice 33).
-     */
-    val taskView: Flow<TaskView> = store.data.map { p -> p.enumOf(taskViewKey, TaskView.LISTS) }
 
     private val taskOrderKey = stringPreferencesKey("task_order")
 
@@ -135,17 +126,42 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[tasksTabKey] = value }
     }
 
-    suspend fun setTaskView(value: TaskView) {
-        store.edit { it[taskViewKey] = value.name }
+    private val foldedListsKey = stringSetPreferencesKey("folded_lists")
+    private val completedOpenKey = booleanPreferencesKey("completed_open")
+    private val foldedTasksKey = stringSetPreferencesKey("folded_tasks")
+
+    /** The lists closed on the Tasks screen (their ids); kept, so the screen comes back as it was left. */
+    val foldedLists: Flow<Set<Long>> = store.data.map { p -> p[foldedListsKey].orEmpty().mapNotNull { it.toLongOrNull() }.toSet() }
+
+    /** Opens or closes a list. Lists not in [known] (deleted ones) are forgotten. */
+    suspend fun foldList(id: Long, folded: Boolean, known: Set<Long>) {
+        store.edit { p ->
+            val now = p[foldedListsKey].orEmpty().filter { it.toLongOrNull() in known }.toSet()
+            p[foldedListsKey] = if (folded) now + id.toString() else now - id.toString()
+        }
     }
 
-    private val shownListKey = androidx.datastore.preferences.core.longPreferencesKey("task_list_shown")
+    /** "Completed" on the Tasks screen: closed until it is opened. */
+    val completedOpen: Flow<Boolean> = store.data.map { it[completedOpenKey] ?: false }
 
-    /** The list the Lists view showed last; null until one is chosen. */
-    val shownTaskList: Flow<Long?> = store.data.map { it[shownListKey] }
+    suspend fun setCompletedOpen(value: Boolean) {
+        store.edit { it[completedOpenKey] = value }
+    }
 
-    suspend fun setShownTaskList(id: Long) {
-        store.edit { it[shownListKey] = id }
+    /**
+     * Subtasks opened (false) or closed (true) in lists that can't be changed, by task id. Elsewhere that is kept
+     * in the task itself, as Nextcloud Tasks does.
+     */
+    val foldedTasks: Flow<Map<Long, Boolean>> = store.data.map { p ->
+        p[foldedTasksKey].orEmpty().mapNotNull { s -> s.substringBefore(':').toLongOrNull()?.let { it to s.endsWith(":1") } }.toMap()
+    }
+
+    /** Remembers it for [id]; tasks not in [known] are forgotten. */
+    suspend fun foldTask(id: Long, folded: Boolean, known: Set<Long>) {
+        store.edit { p ->
+            val others = p[foldedTasksKey].orEmpty().filter { s -> s.substringBefore(':').toLongOrNull().let { it != id && it in known } }
+            p[foldedTasksKey] = (others + "$id:${if (folded) 1 else 0}").toSet()
+        }
     }
 
     private val defaultListKey = androidx.datastore.preferences.core.longPreferencesKey("task_list_default")
@@ -176,7 +192,7 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
     /** Settings → All-day reminder time (choice 17), minutes after midnight; 9:00 until changed. */
     val allDayReminderMinute: Flow<Int> = store.data.map { it[allDayReminderKey] ?: 9 * 60 }
 
-    private val defaultRemindersKey = androidx.datastore.preferences.core.stringSetPreferencesKey("default_reminders")
+    private val defaultRemindersKey = stringSetPreferencesKey("default_reminders")
 
     /** Settings → Default reminders: what a task gets when it gets a due date; none until chosen. */
     val defaultReminders: Flow<Set<Reminders.Preset>> =

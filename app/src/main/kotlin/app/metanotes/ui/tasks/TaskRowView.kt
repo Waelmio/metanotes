@@ -15,24 +15,35 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,8 +68,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.metanotes.R
@@ -168,13 +184,13 @@ fun TaskLine(
                 }
             }
         }
-        if (item.subsTotal > 0 && onFold != null && !r.done) SubtasksButton(item.subsDone, item.subsTotal, folded, onFold)
+        if (item.subsTotal > 0 && onFold != null && !r.done) SubtasksButton(item.subsDone, item.subsTotal, folded, if (sub) c.surfaceContainerHighest else c.surfaceContainerHigh, onFold)
     }
 }
 
 /** "1/3" with an arrow: opens and closes a task's subtasks. */
 @Composable
-private fun SubtasksButton(done: Int, total: Int, folded: Boolean, onClick: () -> Unit) {
+private fun SubtasksButton(done: Int, total: Int, folded: Boolean, back: Color, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val label = stringResource(R.string.show_hide_subtasks)
     val count = stringResource(R.string.subtasks_done_spoken, done, total)
@@ -185,7 +201,7 @@ private fun SubtasksButton(done: Int, total: Int, folded: Boolean, onClick: () -
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.background(c.surfaceContainerHigh, RoundedCornerShape(14.dp)).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.background(back, RoundedCornerShape(14.dp)).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -352,4 +368,86 @@ fun StrikeText(text: AnnotatedString, done: Boolean, style: TextStyle, modifier:
             }
         },
     )
+}
+
+// ---- Pieces shared by the main screen and the task page ----
+
+/** A list's colour along the left edge: straight for a card, [round] for a row that stands on its own. */
+fun Modifier.drawStripe(color: Color, start: Dp = 0.dp, inset: Dp = 0.dp, round: Boolean = false): Modifier = drawWithContent {
+    drawContent()
+    val w = 5.dp.toPx()
+    val x = if (layoutDirection == LayoutDirection.Ltr) start.toPx() else size.width - start.toPx() - w
+    drawRoundRect(color, Offset(x, inset.toPx()), Size(w, size.height - 2 * inset.toPx()), CornerRadius(if (round) 3.dp.toPx() else 0f))
+}
+
+/** A piece of a card; while it is dragged it lies above the others. */
+fun Modifier.liftedCard(lifted: Boolean, shape: Shape): Modifier = (if (lifted) shadow(8.dp, shape) else this).clip(shape)
+
+/** How much is done, as a line. */
+@Composable
+fun ProgressLine(done: Int, all: Int, height: Dp, modifier: Modifier = Modifier, track: Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val part by animateFloatAsState(if (all == 0) 0f else done.toFloat() / all, tween(300), label = "progress")
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = round)
+        if (part > 0f) drawRoundRect(color, size = Size((size.width * part).coerceAtLeast(size.height), size.height), cornerRadius = round)
+    }
+}
+
+/**
+ * "Add a subtask": a tap makes it a line to type in, Enter adds it and goes on with the next one. Enter on an empty
+ * line, or leaving the line, ends it; what was typed is added.
+ */
+@Composable
+fun AddSubtask(typing: Boolean, onStart: () -> Unit, onAdd: (String) -> Unit, onStop: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    if (!typing) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onStart).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp), tint = c.primary)
+            Text(stringResource(R.string.add_subtask), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.primary)
+        }
+        return
+    }
+    var text by rememberSaveable { mutableStateOf("") }
+    var wasIn by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val hint = stringResource(R.string.subtask_title_hint)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
+        Box(Modifier.weight(1f).padding(start = 14.dp)) {
+            if (text.isEmpty()) Text(hint, fontSize = 15.sp, color = c.onSurfaceVariant)
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 15.sp, color = c.onSurface),
+                cursorBrush = SolidColor(c.primary),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (text.isBlank()) {
+                        onStop()
+                    } else {
+                        onAdd(text)
+                        text = ""
+                    }
+                }),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint }.focusRequester(focus).onFocusChanged {
+                    if (it.isFocused) {
+                        wasIn = true
+                    } else if (wasIn) {
+                        wasIn = false
+                        if (text.isNotBlank()) onAdd(text)
+                        text = ""
+                        onStop()
+                    }
+                },
+            )
+        }
+    }
 }

@@ -356,7 +356,6 @@ private fun EditableText(
 private fun Subtasks(ui: TaskDetailUi, writable: Boolean, onOpenTask: (Long) -> Unit, vm: TaskDetailViewModel) {
     val c = MaterialTheme.colorScheme
     var adding by rememberSaveable { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
     Column(Modifier.padding(start = 40.dp, end = 12.dp)) {
         for (s in ui.subtasks) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -371,36 +370,7 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, onOpenTask: (Long) -> 
             }
         }
         if (writable) {
-            if (adding) {
-                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
-                    Box(Modifier.weight(1f).padding(start = 12.dp)) {
-                        if (text.isEmpty()) Text(stringResource(R.string.subtask_title_hint), fontSize = 15.sp, color = c.onSurfaceVariant)
-                        BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 15.sp, color = c.onSurface),
-                            cursorBrush = SolidColor(c.primary),
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = {
-                                if (text.isBlank()) adding = false else { vm.addSubtask(text); text = "" }
-                            }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { adding = true }.padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp), tint = c.primary)
-                    Text(stringResource(R.string.add_subtask), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.primary, modifier = Modifier.padding(start = 12.dp))
-                }
-            }
+            AddSubtask(adding, onStart = { adding = true }, onAdd = vm::addSubtask, onStop = { adding = false })
         }
     }
 }

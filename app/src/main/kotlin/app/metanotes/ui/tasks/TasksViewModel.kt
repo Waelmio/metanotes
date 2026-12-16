@@ -11,7 +11,6 @@ import app.metanotes.data.PriorityLook
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TaskListsRepository
 import app.metanotes.data.TaskOrder
-import app.metanotes.data.TaskView
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.Undo
 import app.metanotes.data.db.AccountEntity
@@ -33,6 +32,7 @@ import java.time.ZoneOffset
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +46,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Today, checked every minute (the views and the badge move on at midnight). */
 fun todayFlow(): Flow<LocalDate> = flow {
@@ -65,19 +67,19 @@ fun minuteFlow(): Flow<Long> = flow {
     }
 }
 
-/** What the Tasks home shows: [lists] and [rows] without the hidden lists. */
+/** What the Tasks home shows: [lists] and [rows] without the hidden lists. Each row says whether its subtasks are closed. */
 data class TasksUi(
     val account: AccountEntity? = null,
     val lists: List<TaskListEntity> = emptyList(),
     val rows: List<TaskRow> = emptyList(),
-    val view: TaskView = TaskView.LISTS,
-    /** The list the Lists view shows (null: no list yet). */
-    val shown: TaskListEntity? = null,
     val defaultList: TaskListEntity? = null,
     val today: LocalDate = LocalDate.now(),
     val now: Long = System.currentTimeMillis(),
     val order: TaskOrder = TaskOrder.DUE,
     val priority: PriorityLook = PriorityLook.LABEL,
+    /** The lists that are closed, and whether "Completed" is open: as they were left. */
+    val folded: Set<Long> = emptySet(),
+    val completedOpen: Boolean = false,
     val loaded: Boolean = false,
     /** Some lists are hidden (Manage lists). */
     val someHidden: Boolean = false,
@@ -100,39 +102,62 @@ class TasksViewModel @Inject constructor(
 ) : ViewModel() {
     val sync: StateFlow<SyncStatus> = notesSync.status
 
+    /** Subtasks opened or closed a moment ago, not yet written into their task. */
+    private val folding = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    private val foldJobs = HashMap<Long, Job>()
+
+    private data class Folds(val lists: Set<Long>, val completed: Boolean, val tasks: Map<Long, Boolean>)
+
+    private val folds: Flow<Folds> = combine(settings.foldedLists, settings.completedOpen, settings.foldedTasks, folding) { lists, completed, tasks, now ->
+        Folds(lists, completed, tasks + now)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val ui: StateFlow<TasksUi> = notesRepo.currentAccount.flatMapLatest { a ->
         if (a == null) flowOf(TasksUi(loaded = true))
         else combine(
             repo.lists(a.id),
             repo.rows(a.id),
-            combine(settings.taskView, settings.shownTaskList, settings.defaultTaskList, ::Triple),
+            folds,
             minuteFlow(),
-            combine(settings.taskOrder, settings.priorityLook, ::Pair),
-        ) { lists, rows, (view, shownId, defaultId), now, (order, priority) ->
+            combine(settings.taskOrder, settings.priorityLook, settings.defaultTaskList, ::Triple),
+        ) { lists, rows, folds, now, (order, priority, defaultId) ->
             val sorted = TaskViews.sortLists(lists.filter { !it.hidden })
             val hidden = lists.filter { it.hidden }.map { it.id }.toSet()
-            val default = TaskViews.defaultList(sorted, defaultId)
-            val shown = sorted.firstOrNull { it.id == shownId } ?: default ?: sorted.firstOrNull()
-            TasksUi(a, sorted, if (hidden.isEmpty()) rows else rows.filter { it.listId !in hidden }, view, shown, default, Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(), now, order, priority, loaded = true, someHidden = hidden.isNotEmpty())
+            TasksUi(
+                account = a,
+                lists = sorted,
+                rows = rows.mapNotNull { r ->
+                    if (r.listId in hidden) return@mapNotNull null
+                    val closed = folds.tasks[r.id]
+                    if (closed == null || closed == r.hideSubtasks) r else r.copy(hideSubtasks = closed)
+                },
+                defaultList = TaskViews.defaultList(sorted, defaultId),
+                today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
+                now = now,
+                order = order,
+                priority = priority,
+                folded = folds.lists,
+                completedOpen = folds.completed,
+                loaded = true,
+                someHidden = hidden.isNotEmpty(),
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TasksUi())
 
     val quickAddSuggestions: StateFlow<QuickAddSuggestions> =
         settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
 
-    /** "Completed · N" opened in the Lists view (not remembered). */
-    val showCompleted = MutableStateFlow(false)
-
     /** By date's filter chips (not remembered, choice 24). */
     val filter = MutableStateFlow(DateFilter())
 
-    fun setView(v: TaskView) = viewModelScope.launch { settings.setTaskView(v) }
-
-    fun showList(id: Long) {
-        showCompleted.value = false
-        viewModelScope.launch { settings.setShownTaskList(id) }
+    fun foldList(id: Long) {
+        val u = ui.value
+        val account = u.account ?: return
+        viewModelScope.launch { settings.foldList(id, id !in u.folded, repo.lists(account.id).first().map { it.id }.toSet()) }
     }
+
+    fun toggleCompleted() = viewModelScope.launch { settings.setCompletedOpen(!ui.value.completedOpen) }
 
     /** The lists shown were dragged into this order. */
     fun reorderLists(shown: List<Long>) = ui.value.account?.let { a ->
@@ -169,7 +194,32 @@ class TasksViewModel @Inject constructor(
     /** A task was dragged to its place in [level] (its level in the new order). */
     fun place(level: List<TaskRow>, moved: Long) = appScope.launch { repo.setPositions(MyOrder.positions(level, moved)) }
 
-    fun toggleSubtasks(row: TaskRow) = appScope.launch { repo.edit(row.id) { ICalEdit.hideSubtasks(it, !row.hideSubtasks) } }
+    /**
+     * Opens or closes a task's subtasks, at once on the screen. It is written into the task (and sent) two seconds
+     * later, so opening and closing quickly makes one change; a list that can't be changed keeps it on this phone.
+     */
+    fun toggleSubtasks(row: TaskRow) {
+        val closed = !row.hideSubtasks
+        val u = ui.value
+        val account = u.account ?: return
+        if (u.lists.firstOrNull { it.id == row.listId }?.writable == false) {
+            viewModelScope.launch { settings.foldTask(row.id, closed, repo.rows(account.id).first().map { it.id }.toSet()) }
+            return
+        }
+        folding.update { it + (row.id to closed) }
+        foldJobs.remove(row.id)?.cancel()
+        foldJobs[row.id] = appScope.launch {
+            delay(2_000)
+            repo.edit(row.id) { ICalEdit.hideSubtasks(it, closed) }
+            // The row itself says it now.
+            withTimeoutOrNull(1_000) { repo.rows(account.id).first { rows -> rows.none { it.id == row.id && it.hideSubtasks != closed } } }
+            folding.update { if (it[row.id] == closed) it - row.id else it }
+        }
+    }
+
+    fun addSubtask(parent: TaskRow, title: String) {
+        if (title.isNotBlank()) appScope.launch { repo.add(parent.listId, title.trim(), parentUid = parent.uid) }
+    }
 
     /**
      * Adds a task from quick add. [time] with [date] is a moment in the phone's zone, written in UTC (choice 15);

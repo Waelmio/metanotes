@@ -220,6 +220,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
                             onOpenSearch = { backStack.open(SearchPage) },
                             onOpenSettings = { backStack.open(Settings) },
                             onManageLists = { backStack.open(ManageListsPage) },
+                            active = page.active,
                         )
                     }
                 })

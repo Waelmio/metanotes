@@ -1,6 +1,7 @@
 package app.metanotes.ui.tasks
 
-import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,21 +12,32 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,78 +46,87 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Surface
-import androidx.compose.ui.semantics.selected
 import app.metanotes.R
 import app.metanotes.data.TaskOrder
-import app.metanotes.data.TaskView
 import app.metanotes.data.db.TaskListEntity
-import app.metanotes.data.db.TaskRow
+import app.metanotes.navigation.ScreenMotion
 import app.metanotes.ui.common.FillAndScroll
 import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.home.keepsSideSwipes
-import app.metanotes.ui.theme.LocalExtraColors
-import java.time.LocalDate
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import java.time.ZoneId
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 
-/** The Tasks home: header with the view switch, then the Lists view or the By date view (mockup TasksA / TasksB). */
+/** What the Tasks tab shows: everything, or one of the pages its numbers on top open. */
+private enum class TasksPage { MAIN, OVERDUE, TODAY, ALL }
+
+/** How many completed tasks show at first, and with each "Show more". */
+private const val COMPLETED_STEP = 30
+
+/**
+ * The Tasks tab: the day's numbers, then every list with its tasks, then the completed ones. The numbers open the
+ * same tasks by date.
+ */
 @Composable
 fun TasksHomeScreen(
     onOpenTask: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onManageLists: () -> Unit = {},
+    /** Whether this tab is the one shown. */
+    active: Boolean = true,
     vm: TasksViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val showCompleted by vm.showCompleted.collectAsStateWithLifecycle()
-    val filter by vm.filter.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     var quickAdd by rememberSaveable { mutableStateOf<Long?>(null) }
+    var page by rememberSaveable { mutableStateOf(TasksPage.MAIN) }
+    // The task whose "Add a subtask" line is being typed in.
+    var adding by rememberSaveable { mutableStateOf<Long?>(null) }
+    val mainList = rememberLazyListState()
     if (!ui.loaded) return
     if (!ui.tasksOn) {
         TasksOff(server = ui.server, onTurnOn = { vm.turnOn() })
         return
     }
-    val byDate = ui.view == TaskView.BY_DATE
+    fun open(p: TasksPage) {
+        adding = null
+        page = p
+    }
+    BackHandler(enabled = active && page != TasksPage.MAIN) { open(TasksPage.MAIN) }
     Scaffold(
         snackbarHost = { UndoBar() },
         floatingActionButton = {
-            if (byDate && ui.defaultList != null) {
+            if (ui.defaultList != null && adding == null) {
                 FloatingActionButton(
                     onClick = { quickAdd = ui.defaultList?.id },
                     shape = RoundedCornerShape(18.dp),
@@ -116,25 +137,32 @@ fun TasksHomeScreen(
             }
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Header(
-                title = if (byDate) stringResource(R.string.all_lists) else ui.shown?.let { listName(it) } ?: stringResource(R.string.tasks_title),
-                view = ui.view,
-                onView = vm::setView,
-                onSearch = onOpenSearch,
-                showCompleted = showCompleted,
-                onToggleCompleted = { vm.showCompleted.value = !showCompleted },
-                onSyncNow = if (ui.server) ({ vm.syncNow() }) else null,
-                onSettings = onOpenSettings,
-                onManageLists = onManageLists,
-                order = ui.order,
-                onOrder = vm::setOrder,
-            )
-            when {
-                ui.lists.isEmpty() && ui.someHidden -> AllHidden(onManageLists)
-                ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
-                byDate -> ByDateView(ui, filter, vm, onOpenTask)
-                else -> ListsView(ui, showCompleted, vm, onOpenTask, onAdd = { quickAdd = it }, onManageLists = onManageLists)
+        // The keyboard covers the bar with the tabs too, so only its part above that bar is left free.
+        val keyboard = WindowInsets.ime.exclude(WindowInsets.navigationBars.add(WindowInsets(bottom = 61.dp)))
+        AnimatedContent(
+            page,
+            Modifier.fillMaxSize().padding(padding).then(if (adding != null) Modifier.windowInsetsPadding(keyboard) else Modifier),
+            transitionSpec = { if (targetState == TasksPage.MAIN) ScreenMotion.back(this) else ScreenMotion.forward(this) },
+            label = "tasks page",
+        ) { p ->
+            val rows = RowActions(ui, vm, onOpenTask, adding) { adding = it }
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (p == TasksPage.MAIN) {
+                    Header(onOpenSearch, onSyncNow = if (ui.server) ({ vm.syncNow() }) else null, onOpenSettings, onManageLists, ui.order, vm::setOrder)
+                    when {
+                        ui.lists.isEmpty() && ui.someHidden -> AllHidden(onManageLists)
+                        ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
+                        else -> MainList(ui, mainList, vm, rows, onOpen = ::open, onAdd = { quickAdd = it })
+                    }
+                } else {
+                    val title = when (p) {
+                        TasksPage.OVERDUE -> R.string.overdue
+                        TasksPage.TODAY -> R.string.today
+                        else -> R.string.all_by_date
+                    }
+                    PageHeader(stringResource(title), onBack = { open(TasksPage.MAIN) }, onOpenSearch)
+                    DatePage(p, ui, vm, rows)
+                }
             }
         }
     }
@@ -151,12 +179,7 @@ fun TasksHomeScreen(
 
 @Composable
 private fun Header(
-    title: String,
-    view: TaskView,
-    onView: (TaskView) -> Unit,
     onSearch: () -> Unit,
-    showCompleted: Boolean,
-    onToggleCompleted: () -> Unit,
     onSyncNow: (() -> Unit)?,
     onSettings: () -> Unit,
     onManageLists: () -> Unit,
@@ -165,45 +188,21 @@ private fun Header(
 ) {
     val c = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        val switchLabel = stringResource(R.string.task_view)
-        Row(
-            Modifier.padding(end = 2.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, c.outlineVariant, RoundedCornerShape(10.dp))
-                .semantics { contentDescription = switchLabel },
-        ) {
-            listOf(TaskView.LISTS to R.string.task_view_lists, TaskView.BY_DATE to R.string.task_view_by_date).forEachIndexed { i, (v, label) ->
-                val on = v == view
-                if (i > 0) Box(Modifier.width(1.dp).height(32.dp).background(c.outlineVariant))
-                Text(
-                    stringResource(label),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (on) c.primary else c.onSurface,
-                    modifier = Modifier.background(if (on) c.primaryContainer else Color.Transparent)
-                        .clickable(role = Role.Tab) { onView(v) }.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-            }
-        }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.tasks_title), fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f).semantics { heading() })
         IconButton(onClick = onSearch) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
         Box {
             IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.task_options)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (view == TaskView.LISTS) {
-                    for ((o, label) in listOf(TaskOrder.DUE to R.string.order_due, TaskOrder.MINE to R.string.order_mine)) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(label), fontWeight = if (o == order) FontWeight.Bold else null) },
-                            trailingIcon = { if (o == order) Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(20.dp), tint = c.primary) },
-                            onClick = { menu = false; onOrder(o) },
-                            modifier = Modifier.semantics { selected = o == order },
-                        )
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                for ((o, label) in listOf(TaskOrder.DUE to R.string.order_due, TaskOrder.MINE to R.string.order_mine)) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(if (showCompleted) R.string.hide_completed else R.string.show_completed)) },
-                        onClick = { menu = false; onToggleCompleted() },
+                        text = { Text(stringResource(label), fontWeight = if (o == order) FontWeight.Bold else null) },
+                        trailingIcon = { if (o == order) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = c.primary) },
+                        onClick = { menu = false; onOrder(o) },
+                        modifier = Modifier.semantics { selected = o == order },
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(text = { Text(stringResource(R.string.manage_lists)) }, onClick = { menu = false; onManageLists() })
                 if (onSyncNow != null) DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, onClick = { menu = false; onSyncNow() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = { menu = false; onSettings() })
@@ -212,233 +211,374 @@ private fun Header(
     }
 }
 
-// ---- Lists view ----
+@Composable
+private fun PageHeader(title: String, onBack: () -> Unit, onSearch: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+        Text(
+            title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+        )
+        IconButton(onClick = onSearch) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
+    }
+}
+
+// ---- Rows, the same in every view ----
+
+/** What the rows of one view share: the data they show and what can be done with them. */
+private class RowActions(
+    val ui: TasksUi,
+    val vm: TasksViewModel,
+    val onOpenTask: (Long) -> Unit,
+    val adding: Long?,
+    val setAdding: (Long?) -> Unit,
+) {
+    val lists = ui.lists.associateBy { it.id }
+    fun writable(item: TaskItem) = lists[item.row.listId]?.writable != false
+}
+
+/** One task: its swipes, and the row itself on [color]. */
+@Composable
+private fun TaskRowIn(
+    a: RowActions,
+    look: RowLook,
+    item: TaskItem,
+    color: Color,
+    modifier: Modifier = Modifier,
+    list: TaskListEntity? = null,
+    dateGroup: DateGroup? = null,
+    faded: Boolean = false,
+    swipe: Boolean = true,
+) {
+    val writable = a.writable(item)
+    SwipeableTask(item.row.done, enabled = writable && swipe, onAction = { a.vm.swiped(item.row, it) }) {
+        Box(Modifier.background(color).then(if (list != null) Modifier.ownStripe(listStripe(list), faded) else Modifier).then(modifier)) {
+            TaskLine(
+                item, list, look, writable,
+                onToggle = { a.vm.setDone(item.row.id, !item.row.done) },
+                onOpen = { a.onOpenTask(item.row.id) },
+                onFold = { a.vm.toggleSubtasks(item.row) },
+                dateGroup = dateGroup,
+                faded = faded,
+            )
+        }
+    }
+}
+
+/** A row in the box under its task: a subtask, or the line that adds one. */
+@Composable
+private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Modifier = Modifier, swipe: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    val top = if (slot.boxStart) 14.dp else 0.dp
+    val bottom = if (slot.boxEnd) 14.dp else 0.dp
+    Column(
+        Modifier.padding(start = 14.dp, end = 12.dp, bottom = if (slot.boxEnd) 10.dp else 0.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)).background(c.surfaceContainerHigh),
+    ) {
+        if (!slot.boxStart) HorizontalDivider(Modifier.padding(start = 42.dp, end = 12.dp), color = c.onSurface.copy(alpha = 0.09f))
+        val item = slot.item
+        if (item != null) {
+            TaskRowIn(a, look, item, c.surfaceContainerHigh, modifier.padding(start = (24 * (item.depth - 1).coerceIn(0, 2)).dp), swipe = swipe)
+        } else if (slot.addTo != null) {
+            AddSubtask(
+                typing = a.adding == slot.root,
+                onStart = { a.setAdding(slot.root) },
+                onAdd = { a.vm.addSubtask(slot.addTo, it) },
+                onStop = { a.setAdding(null) },
+            )
+        }
+    }
+}
+
+/** In views that mix lists each row has its own stripe, and moves with it when swiped. */
+private fun Modifier.ownStripe(color: Color, faded: Boolean): Modifier = this
+    .drawStripe(color.copy(alpha = if (faded) 0.45f else 1f), start = 8.dp, inset = 7.dp, round = true)
+    .padding(start = 10.dp)
+
+// ---- The main screen ----
 
 @Composable
-private fun ListsView(
-    ui: TasksUi,
-    showCompleted: Boolean,
-    vm: TasksViewModel,
-    onOpenTask: (Long) -> Unit,
-    onAdd: (Long) -> Unit,
-    onManageLists: () -> Unit,
+private fun MainList(ui: TasksUi, listState: LazyListState, vm: TasksViewModel, a: RowActions, onOpen: (TasksPage) -> Unit, onAdd: (Long) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val mine = ui.order == TaskOrder.MINE
+    val home = remember(ui.rows, ui.lists, mine) { TaskViews.homeView(ui.rows, ui.lists, if (mine) MyOrder.order else TaskViews.order) }
+    val tiles = remember(ui.rows, ui.today, ui.now) { TaskViews.tiles(ui.rows, ui.today, ui.now) }
+    val look = rowLook(ui.today, ui.now, ui.priority)
+    val drag = rememberHomeDrag(listState, home, vm::place, vm::reorderLists)
+    var shown by rememberSaveable { mutableIntStateOf(COMPLETED_STEP) }
+    PullToSync(enabled = ui.server, Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)) {
+            item(key = "top") { Tiles(tiles, home.all, onOpen) }
+            if (mine) item(key = "hint") {
+                Text(stringResource(R.string.order_hint), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+            }
+            for (s in drag.sections) {
+                val l = s.list
+                val folded = l.id in ui.folded || drag.movingLists
+                item(key = listKey(l.id), contentType = "list") {
+                    ReorderableItem(drag.reorder, key = listKey(l.id), enabled = l.keptFrom == null && !drag.movingTask) { dragging ->
+                        val movable = l.keptFrom == null && ui.lists.size > 1
+                        val moves = if (movable) drag.moveListActions(l.id) else emptyList()
+                        ListHeader(
+                            s, folded, dragging, moves, if (movable) with(drag) { draggedList() } else Modifier,
+                            onFold = { vm.foldList(l.id) },
+                            onAdd = if (l.writable && !drag.movingLists) ({ onAdd(l.id) }) else null,
+                        )
+                    }
+                }
+                if (folded) continue
+                val open = drag.shown(s)
+                if (open.isEmpty()) {
+                    item(key = "empty-${l.id}", contentType = "empty") {
+                        CardRow(l, last = true, Modifier.animateItem()) {
+                            Text(stringResource(R.string.all_done), fontSize = 15.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 15.dp, top = 14.dp, bottom = 14.dp))
+                        }
+                    }
+                    continue
+                }
+                val slots = TaskViews.slots(open) { l.writable && !drag.movingTask }
+                val movable = mine && l.writable
+                itemsIndexed(slots, key = { _, x -> x.item?.row?.id ?: "add-${x.root}" }, contentType = { _, x -> if (x.item == null) "add" else "task" }) { i, slot ->
+                    val item = slot.item
+                    if (item == null) {
+                        CardRow(l, last = i == slots.lastIndex, Modifier.animateItem()) { BoxedRow(a, look, slot) }
+                        return@itemsIndexed
+                    }
+                    ReorderableItem(drag.reorder, key = item.row.id, enabled = movable && drag.canMove(item.row.id)) { dragging ->
+                        // The swipe lies around the drag: once a held task moves, its drag has the finger.
+                        val held = if (movable && !item.row.done) with(drag) { dragged(item) } else Modifier
+                        CardRow(l, last = i == slots.lastIndex, lifted = dragging) {
+                            if (slot.inBox) BoxedRow(a, look, slot, held, swipe = !dragging)
+                            else TaskRowIn(a, look, item, if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow, held, swipe = !dragging)
+                        }
+                    }
+                }
+            }
+            if (!drag.movingLists) completed(home.completed, ui.completedOpen, shown, a, look, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
+        }
+    }
+}
+
+/** The day's numbers: today with what is done of it, then late tasks and all open ones. */
+@Composable
+private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val total = t.today + t.doneToday
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.primaryContainer)
+                .clickable(role = Role.Button) { onOpen(TasksPage.TODAY) }.padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Text(stringResource(R.string.today), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
+            Text(
+                if (total == 0) stringResource(R.string.nothing_due_today) else stringResource(R.string.done_of, t.doneToday, total),
+                fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.onSurface, modifier = Modifier.padding(top = 2.dp),
+            )
+            if (total > 0) ProgressLine(t.doneToday, total, 8.dp, Modifier.padding(top = 14.dp), track = c.onSurface.copy(alpha = 0.12f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val late = t.late > 0
+            Tile(t.late, stringResource(R.string.overdue), if (late) c.errorContainer else c.surfaceContainer, if (late) c.onErrorContainer else c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.OVERDUE) }
+            Tile(all, stringResource(R.string.all_tasks), c.surfaceContainer, c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.ALL) }
+        }
+    }
+}
+
+@Composable
+private fun Tile(number: Int, label: String, back: Color, front: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.heightIn(min = 82.dp).clip(RoundedCornerShape(16.dp)).background(back).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Text("$number", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = front)
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = front)
+    }
+}
+
+/** A list's name on a band of its colour: a tap opens and closes the list, holding it moves the list ([moves] for screen readers). */
+@Composable
+private fun ListHeader(
+    s: HomeSection,
+    folded: Boolean,
+    dragging: Boolean,
+    moves: List<androidx.compose.ui.semantics.CustomAccessibilityAction>,
+    modifier: Modifier,
+    onFold: () -> Unit,
+    onAdd: (() -> Unit)?,
 ) {
     val c = MaterialTheme.colorScheme
-    val shown = ui.shown ?: return
-    val mine = ui.order == TaskOrder.MINE
-    val view = remember(ui.rows, shown.id, mine) { TaskViews.listView(ui.rows, shown.id, if (mine) MyOrder.order else TaskViews.order) }
+    val l = s.list
+    val name = listName(l)
+    val bottom = if (folded) 16.dp else 0.dp
+    val shape = RoundedCornerShape(16.dp, 16.dp, bottom, bottom)
+    val band = listTint(l, 0.20f, 0.34f)
+    val stripe = listStripe(l, band)
+    val state = stringResource(if (folded) R.string.folded else R.string.unfolded)
+    val count = pluralStringResource(R.plurals.open_tasks, s.count, s.count)
+    val viewOnly = stringResource(R.string.list_read_only)
+    val spoken = listOfNotNull(name, count, viewOnly.takeIf { !l.writable }).joinToString(", ")
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().liftedCard(dragging, shape).background(band).drawStripe(stripe)
+            .heightIn(min = 52.dp).then(modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onFold)
+                .semantics(mergeDescendants = true) { contentDescription = spoken; stateDescription = state; customActions = moves; heading() }
+                .padding(start = 17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(10.dp).background(stripe, CircleShape))
+            Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text("${s.count}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
+            if (!l.writable) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(13.dp), tint = c.onSurface)
+                    Text(viewOnly, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.onSurface, maxLines = 1)
+                }
+            }
+        }
+        if (onAdd != null) {
+            IconButton(onClick = onAdd) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_task_to, name), Modifier.size(22.dp), tint = c.primary) }
+        }
+        // The same as tapping the name, so screen readers don't need it.
+        Box(
+            Modifier.size(width = 48.dp, height = 52.dp).clickable(onClick = onFold).semantics { hideFromAccessibility() },
+            contentAlignment = Alignment.Center,
+        ) { FoldArrow(folded, 20.dp, c.onSurface) }
+    }
+}
+
+/** A row of a list's card: the list's stripe at the left (it stays while the row is swiped), round corners at the end. */
+@Composable
+private fun CardRow(list: TaskListEntity, last: Boolean, modifier: Modifier = Modifier, lifted: Boolean = false, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val bottom = if (last) 16.dp else 0.dp
+    val shape = if (lifted) RoundedCornerShape(12.dp) else RoundedCornerShape(bottomStart = bottom, bottomEnd = bottom)
+    Box(
+        modifier.padding(horizontal = 12.dp).fillMaxWidth().liftedCard(lifted, shape).background(c.surfaceContainerLow)
+            .drawStripe(listStripe(list, c.surfaceContainerLow)).padding(start = 5.dp, bottom = if (last && !lifted) 4.dp else 0.dp),
+    ) { content() }
+}
+
+/** "Completed · N" at the end of a view, closed at first, and its rows when open. */
+private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown: Int, a: RowActions, look: RowLook, onFold: () -> Unit, onMore: () -> Unit) {
+    if (items.isEmpty()) return
+    item(key = "completed", contentType = "completed") {
+        val c = MaterialTheme.colorScheme
+        val state = stringResource(if (open) R.string.unfolded else R.string.folded)
+        Row(
+            Modifier.animateItem().padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onFold)
+                .semantics { stateDescription = state }.padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FoldArrow(!open, 18.dp, c.onSurfaceVariant)
+            Text(stringResource(R.string.completed_count, items.size), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
+        }
+    }
+    if (!open) return
+    items(items.take(shown), key = { "done-${it.row.id}" }, contentType = { "done" }) { item ->
+        Box(Modifier.animateItem()) { TaskRowIn(a, look, item, MaterialTheme.colorScheme.background, list = a.lists[item.row.listId], faded = true) }
+    }
+    if (items.size > shown) item(key = "more") {
+        Text(
+            stringResource(R.string.show_more), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onMore).padding(horizontal = 20.dp, vertical = 14.dp),
+        )
+    }
+}
+
+// ---- The pages by date ----
+
+@Composable
+private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowActions) {
+    val c = MaterialTheme.colorScheme
+    val chosen by vm.filter.collectAsStateWithLifecycle()
+    val filter = if (page == TasksPage.ALL) chosen else DateFilter()
+    val sections = remember(ui.rows, ui.today, ui.now, filter, page) {
+        val all = TaskViews.byDate(ui.rows, ui.today, ui.now, filter)
+        when (page) {
+            TasksPage.OVERDUE -> all.filter { it.group == DateGroup.OVERDUE }
+            TasksPage.TODAY -> all.filter { it.group == DateGroup.TODAY }
+            else -> all
+        }
+    }
+    // What was completed today on the day's two pages, everything completed on "All".
+    val completed = remember(ui.rows, ui.lists, ui.today, page) {
+        val from = ui.today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val t = ui.today.toEpochDay()
+        TaskViews.homeView(ui.rows, ui.lists).completed.filter { i ->
+            val wasLate = i.row.dueDay.let { it != null && it < t }
+            page == TasksPage.ALL || (i.row.completedAt ?: 0) >= from && wasLate == (page == TasksPage.OVERDUE)
+        }
+    }
     val look = rowLook(ui.today, ui.now, ui.priority)
-    Column(Modifier.fillMaxSize()) {
-        val chips = rememberLazyListState()
-        // The order shown while a list is dragged and until it is saved; otherwise the saved one.
-        val saved = ui.lists.map { it.id }
-        var order by remember { mutableStateOf(saved) }
-        var moving by remember { mutableStateOf(false) }
-        if (!moving && order != saved) order = saved
-        val byId = ui.lists.associateBy { it.id }
-        val scope = rememberCoroutineScope()
-        val haptics = LocalHapticFeedback.current
-        val reorder = rememberReorderableLazyListState(chips) { from, to ->
-            val i = order.indexOf(from.key)
-            val j = order.indexOf(to.key)
-            if (i >= 0 && j >= 0) order = order.toMutableList().apply { add(j, removeAt(i)) }
-        }
-        LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(order.mapNotNull { byId[it] }, key = { it.id }) { l ->
-                // Hold a list, then drag it to its place. Lists kept from the server always come last.
-                ReorderableItem(reorder, key = l.id, enabled = l.keptFrom == null) { dragging ->
-                    Surface(
-                        color = if (dragging) c.surfaceVariant else c.background,
-                        shape = RoundedCornerShape(17.dp),
-                        shadowElevation = if (dragging) 6.dp else 0.dp,
-                        modifier = Modifier.longPressDraggableHandle(
-                            enabled = l.keptFrom == null && ui.lists.size > 1,
-                            onDragStarted = { moving = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                            onDragStopped = {
-                                val wanted = order
-                                scope.launch {
-                                    vm.reorderLists(wanted)?.join()
-                                    withTimeoutOrNull(300) { vm.ui.first { u -> u.lists.map { it.id } == wanted } }
-                                    moving = false
-                                }
-                            },
-                        ),
-                    ) { ListChip(l, l.id == shown.id) { vm.showList(l.id) } }
-                }
-            }
-            item(key = "manage") { ManageChip(onManageLists) }
-        }
-        PullToSync(enabled = ui.server, Modifier.weight(1f)) {
-            if (view.open.isEmpty() && !showCompleted) {
-                FillAndScroll {
-                    AllDone(
-                        title = stringResource(R.string.all_done_in, listName(shown)),
-                        text = if (shown.writable) stringResource(R.string.all_done_text) else null,
-                        completed = view.completed.size,
-                        onShowCompleted = { vm.showCompleted.value = true },
-                    )
-                }
-            } else {
-                val drag = rememberTaskDrag(view.open, shown.id, vm::place)
-                LazyColumn(Modifier.fillMaxSize(), state = drag.listState, contentPadding = PaddingValues(vertical = 4.dp)) {
-                    if (mine && shown.writable && view.open.size > 1) item(key = "hint") {
-                        Text(stringResource(R.string.order_hint), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                    }
-                    items(drag.shown, key = { it.row.id }) { item ->
-                        ReorderableItem(drag.reorder, key = item.row.id, enabled = mine) { dragging ->
-                            // The swipe lies around the drag: once a held task moves, its drag has the finger.
-                            SwipeableTask(item.row.done, enabled = shown.writable && !dragging, onAction = { vm.swiped(item.row, it) }) {
-                                Surface(
-                                    color = if (dragging) c.surfaceVariant else c.background,
-                                    shadowElevation = if (dragging) 6.dp else 0.dp,
-                                    modifier = if (mine && shown.writable && !item.row.done) with(drag) { dragged(item) } else Modifier,
-                                ) {
-                                    TaskLine(item, null, look, shown.writable, onToggle = { vm.setDone(item.row.id, !item.row.done) }, onOpen = { onOpenTask(item.row.id) }, Modifier.padding(start = (24 * item.depth.coerceAtMost(2)).dp), onFold = { vm.toggleSubtasks(item.row) })
-                                }
-                            }
-                        }
-                    }
-                    if (view.completed.isNotEmpty()) {
-                        item(key = "completed") {
-                            Row(
-                                Modifier.fillMaxWidth().clickable { vm.showCompleted.value = !showCompleted }.padding(horizontal = 20.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(painterResource(if (showCompleted) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right), null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
-                                Text(stringResource(R.string.completed_count, view.completed.size), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
-                            }
-                        }
-                        if (showCompleted) items(view.completed, key = { "done-${it.row.id}" }) { item ->
-                            SwipeableTask(done = true, enabled = shown.writable, onAction = { vm.swiped(item.row, it) }) {
-                                Surface(color = c.background) {
-                                    TaskLine(item, null, look, shown.writable, onToggle = { vm.setDone(item.row.id, false) }, onOpen = { onOpenTask(item.row.id) }, faded = true)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        AddBar(shown) { onAdd(shown.id) }
-    }
-}
-
-@Composable
-private fun ListChip(l: TaskListEntity, selected: Boolean, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(17.dp)
-    Row(
-        Modifier.height(34.dp).clip(shape)
-            .then(if (selected) Modifier.background(c.primaryContainer) else Modifier.border(1.dp, c.outlineVariant, shape))
-            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(8.dp).background(listColor(l), CircleShape))
-        Text(listName(l), fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) c.primary else c.onSurface, maxLines = 1)
-        val tag = when {
-            !l.writable -> stringResource(R.string.list_read_only)
-            l.href == null && l.keptFrom != null -> stringResource(R.string.list_on_this_phone)
-            else -> null
-        }
-        if (tag != null) Text(tag, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun ManageChip(onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(17.dp)
-    Row(
-        Modifier.height(34.dp).clip(shape).border(1.dp, c.outlineVariant, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(painterResource(R.drawable.ic_tune), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
-        Text(stringResource(R.string.manage_chip), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun AddBar(list: TaskListEntity, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp)).background(c.surfaceVariant)
-            .clickable(enabled = list.writable, onClick = onClick).padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (list.writable) {
-            Icon(painterResource(R.drawable.ic_add), null, tint = c.primary)
-            Text(stringResource(R.string.add_task_to, listName(list)), fontSize = 16.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
-        } else {
-            Icon(painterResource(R.drawable.ic_lock), null, tint = c.onSurfaceVariant)
-            Text(stringResource(R.string.list_read_only_add), fontSize = 16.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
-        }
-    }
-}
-
-// ---- By date view ----
-
-@Composable
-private fun ByDateView(ui: TasksUi, filter: DateFilter, vm: TasksViewModel, onOpenTask: (Long) -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val sections = remember(ui.rows, ui.today, filter) { TaskViews.byDate(ui.rows, ui.today, filter) }
-    val tags = remember(ui.rows) { TaskViews.topTags(ui.rows) }
-    Column(Modifier.fillMaxSize()) {
+    var shown by rememberSaveable { mutableIntStateOf(COMPLETED_STEP) }
+    if (page == TasksPage.ALL) {
+        val tags = remember(ui.rows) { TaskViews.topTags(ui.rows) }
         val chips = rememberLazyListState()
         LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterChip(stringResource(R.string.filter_high_priority), filter.highOnly) { vm.toggleHigh() } }
             items(tags) { t -> FilterChip("#$t", filter.tags.any { it.equals(t, true) }) { vm.toggleTag(t) } }
         }
-        PullToSync(enabled = ui.server, Modifier.weight(1f)) {
-            if (sections.isEmpty()) {
-                FillAndScroll {
-                    if (filter != DateFilter()) {
-                        Text(stringResource(R.string.nothing_matches), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
-                    } else {
-                        AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text), 0) {}
+    }
+    PullToSync(enabled = ui.server, Modifier.fillMaxSize()) {
+        if (sections.isEmpty() && completed.isEmpty() && filter == DateFilter()) {
+            FillAndScroll {
+                when (page) {
+                    TasksPage.ALL -> AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text))
+                    TasksPage.TODAY -> AllDone(stringResource(R.string.nothing_due_today), null)
+                    else -> AllDone(stringResource(R.string.nothing_late), null)
+                }
+            }
+            return@PullToSync
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            if (sections.isEmpty()) item(key = "none") {
+                val text = when {
+                    filter != DateFilter() -> R.string.nothing_matches
+                    page == TasksPage.OVERDUE -> R.string.nothing_late
+                    page == TasksPage.TODAY -> R.string.nothing_due_today
+                    else -> R.string.all_done
+                }
+                Text(stringResource(text), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+            }
+            for (s in sections) {
+                if (page != TasksPage.OVERDUE) item(key = "h-${s.group}") { DateHeading(s, ui, look.words) }
+                items(
+                    TaskViews.slots(s.items) { a.lists[it.listId]?.writable != false },
+                    key = { if (it.inBox) "${it.root}-${it.item?.row?.id ?: "add"}" else it.root },
+                    contentType = { if (it.inBox) "boxed" else "task" },
+                ) { slot ->
+                    Box(Modifier.animateItem()) {
+                        val item = slot.item
+                        if (slot.inBox || item == null) Box(Modifier.padding(start = 10.dp)) { BoxedRow(a, look, slot) }
+                        else TaskRowIn(a, look, item, c.background, list = a.lists[item.row.listId], dateGroup = s.group)
                     }
                 }
-                return@PullToSync
             }
-            DateList(ui, sections, vm, onOpenTask)
+            completed(completed, ui.completedOpen, shown, a, look, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
         }
     }
 }
 
 @Composable
-private fun DateList(ui: TasksUi, sections: List<DateSection>, vm: TasksViewModel, onOpenTask: (Long) -> Unit) {
+private fun LazyItemScope.DateHeading(s: DateSection, ui: TasksUi, words: DueWords) {
     val c = MaterialTheme.colorScheme
-    val lists = remember(ui.lists) { ui.lists.associateBy { it.id } }
-    val look = rowLook(ui.today, ui.now, ui.priority)
-    val words = look.words
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-        for (s in sections) {
-            item(key = "h-${s.group}") {
-                val label = when (s.group) {
-                    DateGroup.OVERDUE -> stringResource(R.string.group_overdue, s.items.size)
-                    DateGroup.TODAY -> DueText.todayHeading(ui.today, words)
-                    DateGroup.TOMORROW -> stringResource(R.string.group_tomorrow)
-                    DateGroup.LATER -> stringResource(R.string.group_later)
-                    DateGroup.NO_DATE -> stringResource(R.string.group_no_date)
-                }
-                Text(
-                    label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = if (s.group == DateGroup.OVERDUE) c.error else c.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp),
-                )
-            }
-            items(s.items, key = { it.row.id }) { item ->
-                val list = lists[item.row.listId]
-                val writable = list?.writable != false
-                SwipeableTask(item.row.done, enabled = writable, onAction = { vm.swiped(item.row, it) }) {
-                    Surface(color = c.background) {
-                        TaskLine(item, list, look, writable, onToggle = { vm.setDone(item.row.id, true) }, onOpen = { onOpenTask(item.row.id) }, dateGroup = s.group)
-                    }
-                }
-            }
-        }
+    val label = when (s.group) {
+        DateGroup.OVERDUE -> stringResource(R.string.overdue)
+        DateGroup.TODAY -> DueText.todayHeading(ui.today, words)
+        DateGroup.TOMORROW -> stringResource(R.string.group_tomorrow)
+        DateGroup.LATER -> stringResource(R.string.group_later)
+        DateGroup.NO_DATE -> stringResource(R.string.group_no_date)
     }
+    Text(
+        label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+        color = if (s.group == DateGroup.OVERDUE) c.error else c.onSurfaceVariant,
+        modifier = Modifier.animateItem().padding(start = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+    )
 }
 
 @Composable
@@ -459,7 +599,7 @@ private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
 // ---- Empty states ----
 
 @Composable
-private fun AllDone(title: String, text: String?, completed: Int, onShowCompleted: () -> Unit) {
+private fun AllDone(title: String, text: String?) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val soft = c.primaryContainer
@@ -474,11 +614,6 @@ private fun AllDone(title: String, text: String?, completed: Int, onShowComplete
         }
         Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
         if (text != null) Text(text, fontSize = 15.sp, color = c.onSurfaceVariant, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (completed > 0) {
-            OutlinedButton(onClick = onShowCompleted, modifier = Modifier.padding(top = 20.dp)) {
-                Text(stringResource(R.string.show_n_completed, completed), fontWeight = FontWeight.SemiBold)
-            }
-        }
     }
 }
 

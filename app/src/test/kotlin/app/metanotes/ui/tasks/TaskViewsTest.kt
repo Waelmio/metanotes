@@ -14,14 +14,16 @@ import org.junit.Test
 class TaskViewsTest {
     private val today = LocalDate.of(2026, 12, 14)
     private val t = today.toEpochDay()
+    private val zone = java.time.ZoneOffset.UTC
+    private val now = today.atTime(12, 0).toInstant(zone).toEpochMilli()
     private var nextId = 1L
 
     private fun row(
         summary: String, list: Long = 1, uid: String = summary, parent: String? = null, done: Boolean = false, due: Long? = null,
-        minute: Int? = null, priority: Int = 0, tags: String = "", hide: Boolean = false, completedAt: Long? = null, order: Long? = null,
+        minute: Int? = null, dueAt: Long? = null, priority: Int = 0, tags: String = "", hide: Boolean = false, completedAt: Long? = null, order: Long? = null,
     ) = TaskRow(
         id = nextId++, listId = list, uid = uid, summary = summary, done = done, completedAt = completedAt, priority = priority,
-        dueDay = due, dueMinute = minute, dueAt = null, tags = tags, parentUid = parent, sortOrder = order, hideSubtasks = hide,
+        dueDay = due, dueMinute = minute, dueAt = dueAt ?: minute?.let { LocalDate.ofEpochDay(due!!).atStartOfDay().plusMinutes(it.toLong()).toInstant(zone).toEpochMilli() }, tags = tags, parentUid = parent, sortOrder = order, hideSubtasks = hide,
         repeats = false, hasAlarms = false, state = TaskState.SYNCED, inConflict = false, modified = 0, hasNotes = false,
     )
 
@@ -84,9 +86,9 @@ class TaskViewsTest {
             v.open.map { Triple(it.row.summary, it.depth, it.doneParent) },
         )
         assertEquals(listOf("Trip"), v.completed.map { it.row.summary })
-        val d = TaskViews.byDate(rows, today)
+        val d = TaskViews.byDate(rows, today, now)
         assertEquals(listOf("Seats"), d.first { it.group == DateGroup.TODAY }.items.map { it.row.summary })
-        assertEquals(listOf("Hotel", "Other"), d.first { it.group == DateGroup.NO_DATE }.items.map { it.row.summary })
+        assertEquals(listOf("Hotel", "Compare prices", "Other"), d.first { it.group == DateGroup.NO_DATE }.items.map { it.row.summary })
     }
 
     @Test fun byDateGroupsAndFilters() {
@@ -101,14 +103,14 @@ class TaskViewsTest {
             row("Return library books", list = 3, tags = "errands"),
             row("Done", done = true, due = t),
         )
-        val s = TaskViews.byDate(rows, today)
+        val s = TaskViews.byDate(rows, today, now)
         assertEquals(listOf(DateGroup.OVERDUE, DateGroup.TODAY, DateGroup.TOMORROW, DateGroup.LATER, DateGroup.NO_DATE), s.map { it.group })
         assertEquals(listOf("Send the slides", "Fix the bike brake"), s[1].items.map { it.row.summary })
-        assertEquals(listOf("Sub with date", "Plan the trip"), s[3].items.map { it.row.summary })
-        assertEquals(listOf("Fix the bike brake"), TaskViews.byDate(rows, today, DateFilter(highOnly = true)).flatMap { it.items }.map { it.row.summary })
+        assertEquals(listOf("Sub with date", "Plan the trip"), s[3].items.filter { it.depth == 0 }.map { it.row.summary })
+        assertEquals(listOf("Fix the bike brake"), TaskViews.byDate(rows, today, now, DateFilter(highOnly = true)).flatMap { it.items }.map { it.row.summary })
         assertEquals(
             listOf("Fix the bike brake", "Return library books"),
-            TaskViews.byDate(rows, today, DateFilter(tags = setOf("Errands"))).flatMap { it.items }.map { it.row.summary },
+            TaskViews.byDate(rows, today, now, DateFilter(tags = setOf("Errands"))).flatMap { it.items }.map { it.row.summary },
         )
         assertEquals(listOf("errands", "bike"), TaskViews.topTags(rows))
     }
@@ -154,5 +156,58 @@ class TaskViewsTest {
         assertEquals("6:00 pm", DueText.label(t, 18 * 60, today, false, locale = en).removePrefix("Today ").lowercase())
         assertTrue(DueText.late(row("a", due = t - 1), today, 0))
         assertFalse(DueText.late(row("a", due = t), today, 0))
+    }
+
+    private fun list(id: Long, name: String) = app.metanotes.data.db.TaskListEntity(id = id, accountId = 1, name = name)
+
+    @Test fun theMainScreenHasEveryListAndTheCompletedOnesLast() {
+        val rows = listOf(
+            row("Bike", list = 1), row("Pads", list = 1, parent = "Bike"), row("Cable", list = 1, parent = "Bike", done = true, completedAt = 9),
+            row("Trip", list = 1, done = true, completedAt = 5), row("Hotel", list = 1, parent = "Trip"),
+            row("Slides", list = 2), row("Mail", list = 2, done = true, completedAt = 7),
+            row("Hidden list", list = 9, done = true, completedAt = 8),
+        )
+        val h = TaskViews.homeView(rows, listOf(list(2, "Work"), list(1, "Home"), list(3, "Empty")))
+        assertEquals(listOf("Work", "Home", "Empty"), h.sections.map { it.list.name })
+        // Top-level tasks, and the subtask left open under a done task; not the other subtasks.
+        assertEquals(listOf(1, 2, 0), h.sections.map { it.count })
+        assertEquals(3, h.all)
+        assertEquals(listOf("Bike", "Pads", "Cable", "Hotel"), h.sections[1].open.map { it.row.summary })
+        assertEquals(listOf("Mail", "Trip"), h.completed.map { it.row.summary })
+    }
+
+    @Test fun aTimeTodayThatHasPassedIsLate() {
+        val rows = listOf(
+            row("This morning", due = t, minute = 9 * 60), row("Tonight", due = t, minute = 20 * 60), row("All day", due = t),
+            row("Yesterday", due = t - 1), row("Done late", due = t - 1, done = true, completedAt = now - 60_000),
+            row("Done yesterday", done = true, completedAt = now - 86_400_000), row("Done, no time", done = true),
+            row("Tomorrow", due = t + 1), row("No date"),
+            row("Sub, done today", parent = "All day", done = true, completedAt = now),
+            row("Sub with a date, done today", parent = "All day", due = t, done = true, completedAt = now),
+        )
+        assertEquals(Tiles(late = 2, today = 2, doneToday = 2), TaskViews.tiles(rows, today, now, zone))
+        val d = TaskViews.byDate(rows, today, now).associate { s -> s.group to s.items.filter { it.depth == 0 }.map { it.row.summary } }
+        assertEquals(listOf("Yesterday", "This morning"), d[DateGroup.OVERDUE])
+        assertEquals(listOf("Tonight", "All day"), d[DateGroup.TODAY])
+    }
+
+    @Test fun byDateShowsSubtasksUnderTheirTaskUnlessClosed() {
+        val rows = listOf(
+            row("Bike", due = t), row("Pads", parent = "Bike"), row("Cable", parent = "Bike", due = t + 1),
+            row("Trip", due = t, hide = true), row("Hotel", parent = "Trip"),
+        )
+        val d = TaskViews.byDate(rows, today, now)
+        assertEquals(listOf("Bike" to 0, "Cable" to 1, "Pads" to 1, "Trip" to 0), d[0].items.map { it.row.summary to it.depth })
+        // A subtask with a date of its own also stands there.
+        assertEquals(listOf("Cable" to 0), d[1].items.map { it.row.summary to it.depth })
+    }
+
+    @Test fun subtasksLieInOneBoxWithTheLineThatAddsOne() {
+        val rows = listOf(row("A", due = t), row("A1", parent = "A"), row("A11", parent = "A1"), row("B", due = t + 1), row("C", due = t + 2, hide = true), row("C1", parent = "C"))
+        val open = TaskViews.listView(rows, 1).open
+        fun text(s: TaskSlot) = (s.item?.row?.summary ?: "+${s.addTo!!.summary}") + (if (s.inBox) "|" else "") + (if (s.boxStart) "<" else "") + (if (s.boxEnd) ">" else "")
+        assertEquals(listOf("A", "A1|<", "A11|", "+A|>", "B", "C"), TaskViews.slots(open) { true }.map(::text))
+        assertEquals(listOf("A", "A1|<", "A11|>", "B", "C"), TaskViews.slots(open) { false }.map(::text))
+        assertEquals(setOf(open[0].row.id), TaskViews.slots(open) { true }.take(4).map { it.root }.toSet())
     }
 }

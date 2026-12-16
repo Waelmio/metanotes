@@ -6,6 +6,7 @@ import app.metanotes.data.db.TaskRow
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -21,8 +22,35 @@ data class TaskItem(
     val doneParent: String? = null,
 )
 
-/** The Lists view of one list. */
-data class ListView(val open: List<TaskItem>, val completed: List<TaskItem>)
+/** One list: its open tasks with their subtasks, and the completed ones. */
+data class ListView(val open: List<TaskItem>, val completed: List<TaskItem>) {
+    /** The number beside its name: what shows with all subtasks closed. */
+    val count: Int get() = open.count { it.depth == 0 }
+}
+
+data class HomeSection(val list: TaskListEntity, val open: List<TaskItem>, val count: Int)
+
+/** The main screen: every list, then all completed tasks (last done first). */
+data class HomeView(val sections: List<HomeSection>, val completed: List<TaskItem>) {
+    val all: Int get() = sections.sumOf { it.count }
+}
+
+/** The numbers on top of the main screen. A late task is only counted as late. */
+data class Tiles(val late: Int = 0, val today: Int = 0, val doneToday: Int = 0)
+
+/**
+ * A row as it is drawn: a task, or the line that adds a subtask to [addTo]. A task's open subtasks and that line lie
+ * together in one box under it.
+ */
+data class TaskSlot(
+    val item: TaskItem?,
+    val addTo: TaskRow? = null,
+    /** The task at the top that this row belongs to. */
+    val root: Long,
+    val inBox: Boolean = false,
+    val boxStart: Boolean = false,
+    val boxEnd: Boolean = false,
+)
 
 enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
 
@@ -98,6 +126,15 @@ object TaskViews {
         return TaskItem(r, depth, k.count { it.done }, k.size, parent?.summary)
     }
 
+    /** Adds [r] to [out], and under it its subtasks unless they are closed: open ones in [order], then the done ones. */
+    private fun nest(r: TaskRow, depth: Int, kids: Map<String, List<TaskRow>>, left: Map<TaskRow, TaskRow>, order: Comparator<TaskRow>, seen: HashSet<Long>, out: MutableList<TaskItem>) {
+        if (!seen.add(r.id)) return
+        out += item(r, depth, kids, left[r].takeIf { depth == 0 })
+        if (r.hideSubtasks) return
+        val k = kids[r.uid].orEmpty()
+        for (c in k.filter { !it.done }.sortedWith(order) + k.filter { it.done }.sortedWith(doneOrder)) nest(c, depth + 1, kids, left, order, seen, out)
+    }
+
     /** One list, open tasks and their subtasks in [order] (by due date, or [MyOrder.order]). */
     fun listView(rows: List<TaskRow>, listId: Long, order: Comparator<TaskRow> = this.order): ListView {
         val inList = rows.filter { it.listId == listId }
@@ -106,23 +143,62 @@ object TaskViews {
         val left = leftOpen(top, kids)
         val open = ArrayList<TaskItem>()
         val seen = HashSet<Long>()
-        fun add(r: TaskRow, depth: Int) {
-            if (!seen.add(r.id)) return
-            open += item(r, depth, kids, left[r])
-            if (r.hideSubtasks) return
-            val k = kids[r.uid].orEmpty()
-            for (c in k.filter { !it.done }.sortedWith(order) + k.filter { it.done }.sortedWith(doneOrder)) add(c, depth + 1)
-        }
-        for (r in (top.filter { !it.done } + left.keys).sortedWith(order)) add(r, 0)
+        for (r in (top.filter { !it.done } + left.keys).sortedWith(order)) nest(r, 0, kids, left, order, seen, open)
         val completed = top.filter { it.done }.sortedWith(doneOrder).map { item(it, 0, kids) }
         return ListView(open, completed)
     }
 
+    /** The main screen. [lists] in their order. */
+    fun homeView(rows: List<TaskRow>, lists: List<TaskListEntity>, order: Comparator<TaskRow> = this.order): HomeView {
+        val byList = rows.groupBy { it.listId }
+        val views = lists.map { l -> l to listView(byList[l.id].orEmpty(), l.id, order) }
+        return HomeView(
+            views.map { (l, v) -> HomeSection(l, v.open, v.count) },
+            views.flatMap { it.second.completed }.sortedWith { a, b -> doneOrder.compare(a.row, b.row) },
+        )
+    }
+
     /**
-     * Every open task by due date (choice 34): top-level tasks, subtasks left open under a done task, and subtasks that have a due date of their own;
-     * subtasks without one show only in their task's count.
+     * Late, due today, and done today (top-level tasks, and subtasks with a date of their own: the ones the views by
+     * date show). Late and today together are the red number on the Tasks tab.
      */
-    fun byDate(rows: List<TaskRow>, today: LocalDate, filter: DateFilter = DateFilter()): List<DateSection> {
+    fun tiles(rows: List<TaskRow>, today: LocalDate, now: Long, zone: ZoneId = ZoneId.systemDefault()): Tiles {
+        val t = today.toEpochDay()
+        val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val late = rows.count { DueText.late(it, today, now) }
+        val uids = rows.map { it.listId to it.uid }.toSet()
+        return Tiles(
+            late = late,
+            today = rows.count { !it.done && it.dueDay != null && it.dueDay <= t }.minus(late).coerceAtLeast(0),
+            doneToday = rows.count { r ->
+                r.done && (r.completedAt ?: 0) >= from && (r.dueDay != null || r.parentUid == null || (r.listId to r.parentUid) !in uids)
+            },
+        )
+    }
+
+    /** The rows to draw for [items]; [canAdd]: whether a subtask can be added to the task (a list that can be changed). */
+    fun slots(items: List<TaskItem>, canAdd: (TaskRow) -> Boolean): List<TaskSlot> {
+        val out = ArrayList<TaskSlot>()
+        var i = 0
+        while (i < items.size) {
+            val top = items[i++]
+            out += TaskSlot(top, root = top.row.id)
+            val start = i
+            while (i < items.size && items[i].depth > top.depth) i++
+            if (i == start) continue
+            val add = canAdd(top.row)
+            for (j in start until i) out += TaskSlot(items[j], null, top.row.id, inBox = true, boxStart = j == start, boxEnd = !add && j == i - 1)
+            if (add) out += TaskSlot(null, top.row, top.row.id, inBox = true, boxEnd = true)
+        }
+        return out
+    }
+
+    /**
+     * Every open task by due date (choice 34): top-level tasks, subtasks left open under a done task, and subtasks
+     * that have a due date of their own. Under each one its subtasks, unless they are closed; so a subtask with a
+     * date can show twice, under its task and at its own date.
+     */
+    fun byDate(rows: List<TaskRow>, today: LocalDate, now: Long, filter: DateFilter = DateFilter()): List<DateSection> {
         val kids = rows.groupBy { it.listId }.values.flatMap { children(it).entries }.associate { it.key to it.value }
         val topRows = rows.groupBy { it.listId }.values.flatMap { topLevel(it) }
         val left = leftOpen(topRows, kids)
@@ -132,15 +208,22 @@ object TaskViews {
             .filter { !filter.highOnly || band(it.priority) == Band.HIGH }
             .filter { r -> filter.tags.all { tag -> tagsOf(r).any { it.equals(tag, ignoreCase = true) } } }
         fun group(r: TaskRow): DateGroup {
+            if (DueText.late(r, today, now)) return DateGroup.OVERDUE
             val d = r.dueDay ?: return DateGroup.NO_DATE
             return when {
-                d < t -> DateGroup.OVERDUE
-                d == t -> DateGroup.TODAY
+                // A day that has passed is late, unless the phone's time zone has changed since.
+                d <= t -> DateGroup.TODAY
                 d == t + 1 -> DateGroup.TOMORROW
                 else -> DateGroup.LATER
             }
         }
-        return shown.groupBy(::group).toSortedMap().map { (g, list) -> DateSection(g, list.sortedWith(order).map { item(it, 0, kids, left[it]) }) }
+        return shown.groupBy(::group).toSortedMap().map { (g, list) ->
+            DateSection(g, list.sortedWith(order).flatMap { r ->
+                val out = ArrayList<TaskItem>()
+                nest(r, 0, kids, left, order, HashSet(), out)
+                out
+            })
+        }
     }
 
     fun tagsOf(r: TaskRow): List<String> = r.tags.split('\n').filter { it.isNotBlank() }

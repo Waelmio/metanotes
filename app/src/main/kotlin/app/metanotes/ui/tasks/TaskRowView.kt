@@ -60,8 +60,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -133,17 +135,22 @@ fun TaskLine(
     dateGroup: DateGroup? = null,
     /** Under "Completed": quieter. */
     faded: Boolean = false,
+    /** Just ticked or opened again: it changes its look and nothing else, so nothing jumps. */
+    turning: Boolean = false,
+    /** For screen readers: what swiping and dragging do. */
+    actions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val c = MaterialTheme.colorScheme
     val r = item.row
+    val wasDone = r.done != turning
     val sub = item.depth > 0
     val band = TaskViews.band(r.priority)
     val late = DueText.late(r, look.today, look.now)
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
-        DoneBox(r.done, late, writable, onToggle, size = if (sub) 20.dp else 22.dp, faded = faded || (sub && r.done))
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(top = if (sub) 13.dp else 12.dp, bottom = 10.dp, end = 8.dp)) {
+        DoneBox(r.done, late, writable, onToggle, size = if (sub) 20.dp else 22.dp, faded = faded || (sub && wasDone))
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { customActions = actions }.padding(top = if (sub) 13.dp else 12.dp, bottom = 10.dp, end = 8.dp)) {
             Row {
-                if (look.priority == PriorityLook.FLAG && !r.done && (band == TaskViews.Band.HIGH || band == TaskViews.Band.MEDIUM)) {
+                if (look.priority == PriorityLook.FLAG && !wasDone && (band == TaskViews.Band.HIGH || band == TaskViews.Band.MEDIUM)) {
                     PriorityFlag(band, 19.dp, Modifier.padding(top = 2.dp, end = 6.dp))
                 }
                 StrikeText(
@@ -165,7 +172,7 @@ fun TaskLine(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (band != TaskViews.Band.NONE) PriorityMark(band, look.priority, plain = r.done)
+                    if (band != TaskViews.Band.NONE) PriorityMark(band, look.priority, plain = wasDone)
                     if (dueText != null) {
                         val overdue = stringResource(R.string.overdue_spoken, dueText)
                         Text(
@@ -177,14 +184,14 @@ fun TaskLine(
                     item.doneParent?.let { p ->
                         Text(stringResource(R.string.from_done_task, p.ifBlank { stringResource(R.string.untitled) }), fontSize = small, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (r.hasAlarms && !r.done) Icon(painterResource(R.drawable.ic_bell), stringResource(R.string.has_reminder), Modifier.size(15.dp), tint = c.onSurfaceVariant)
+                    if (r.hasAlarms && !wasDone) Icon(painterResource(R.drawable.ic_bell), stringResource(R.string.has_reminder), Modifier.size(15.dp), tint = c.onSurfaceVariant)
                     if (r.repeats) Icon(painterResource(R.drawable.ic_repeat), stringResource(R.string.repeats), Modifier.size(15.dp), tint = c.onSurfaceVariant)
                     if (tags.isNotEmpty()) Text(tags.joinToString(" ") { "#$it" }, fontSize = small, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (r.inConflict) Icon(painterResource(R.drawable.ic_warning), stringResource(R.string.conflict_mark), Modifier.size(15.dp), tint = LocalExtraColors.current.attention)
                 }
             }
         }
-        if (item.subsTotal > 0 && onFold != null && !r.done) SubtasksButton(item.subsDone, item.subsTotal, folded, if (sub) c.surfaceContainerHighest else c.surfaceContainerHigh, onFold)
+        if (item.subsTotal > 0 && onFold != null && !wasDone) SubtasksButton(item.subsDone, item.subsTotal, folded, if (sub) c.surfaceContainerHighest else c.surfaceContainerHigh, onFold)
     }
 }
 

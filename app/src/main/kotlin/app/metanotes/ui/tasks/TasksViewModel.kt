@@ -1,5 +1,6 @@
 package app.metanotes.ui.tasks
 
+import android.animation.ValueAnimator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.backend.ical.ICalEdit
@@ -72,6 +73,8 @@ data class TasksUi(
     val account: AccountEntity? = null,
     val lists: List<TaskListEntity> = emptyList(),
     val rows: List<TaskRow> = emptyList(),
+    /** Ticked or opened again a moment ago: drawn so, but [rows] still has them as they were (see [placed]). */
+    val turning: Set<Long> = emptySet(),
     val defaultList: TaskListEntity? = null,
     val today: LocalDate = LocalDate.now(),
     val now: Long = System.currentTimeMillis(),
@@ -117,21 +120,22 @@ class TasksViewModel @Inject constructor(
         if (a == null) flowOf(TasksUi(loaded = true))
         else combine(
             repo.lists(a.id),
-            repo.rows(a.id),
+            repo.rows(a.id).placed({ if (ValueAnimator.areAnimatorsEnabled()) 620 else 0 }, { if (ValueAnimator.areAnimatorsEnabled()) 250 else 0 }),
             folds,
             minuteFlow(),
             combine(settings.taskOrder, settings.priorityLook, settings.defaultTaskList, ::Triple),
-        ) { lists, rows, folds, now, (order, priority, defaultId) ->
+        ) { lists, placed, folds, now, (order, priority, defaultId) ->
             val sorted = TaskViews.sortLists(lists.filter { !it.hidden })
             val hidden = lists.filter { it.hidden }.map { it.id }.toSet()
             TasksUi(
                 account = a,
                 lists = sorted,
-                rows = rows.mapNotNull { r ->
+                rows = placed.rows.mapNotNull { r ->
                     if (r.listId in hidden) return@mapNotNull null
                     val closed = folds.tasks[r.id]
                     if (closed == null || closed == r.hideSubtasks) r else r.copy(hideSubtasks = closed)
                 },
+                turning = placed.turning,
                 defaultList = TaskViews.defaultList(sorted, defaultId),
                 today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
                 now = now,

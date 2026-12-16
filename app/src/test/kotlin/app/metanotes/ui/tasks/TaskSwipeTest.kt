@@ -38,4 +38,12 @@ class TaskSwipeTest {
     fun beforeTheRowHasASizeNothingHappens() {
         assertNull(swipes.at(-50f, 0))
     }
+
+    @Test fun theRowSlowsDownPast40PercentExceptTowardsDelete() {
+        val s = TaskSwipes()
+        assertEquals(300f, s.drawn(300f, 1000), 0.01f)
+        assertEquals(400f + 0.35f * 200f, s.drawn(600f, 1000), 0.01f)
+        assertEquals(-800f, s.drawn(-800f, 1000), 0.01f)
+        assertEquals(0f, s.drawn(0f, 0), 0.01f)
+    }
 }

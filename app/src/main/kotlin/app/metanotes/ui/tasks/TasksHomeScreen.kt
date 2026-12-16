@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -249,17 +250,29 @@ private fun TaskRowIn(
     dateGroup: DateGroup? = null,
     faded: Boolean = false,
     swipe: Boolean = true,
+    /** "Move up" and "Move down" in "My order". */
+    moves: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val writable = a.writable(item)
-    SwipeableTask(item.row.done, enabled = writable && swipe, onAction = { a.vm.swiped(item.row, it) }) {
+    val turning = item.row.id in a.ui.turning
+    val shown = if (turning) item.copy(row = item.row.copy(done = !item.row.done)) else item
+    val done = shown.row.done
+    val toggle = { a.vm.setDone(item.row.id, !done) }
+    val actions = if (!writable) emptyList() else listOf(
+        CustomAccessibilityAction(stringResource(if (done) R.string.swipe_reopen else R.string.state_done)) { toggle(); true },
+        CustomAccessibilityAction(stringResource(R.string.delete)) { a.vm.swiped(item.row, SwipeAction.DELETE); true },
+    ) + moves
+    SwipeableTask(done, enabled = writable && swipe && !turning, onAction = { a.vm.swiped(shown.row, it) }) {
         Box(Modifier.background(color).then(if (list != null) Modifier.ownStripe(listStripe(list), faded) else Modifier).then(modifier)) {
             TaskLine(
-                item, list, look, writable,
-                onToggle = { a.vm.setDone(item.row.id, !item.row.done) },
+                shown, list, look, writable,
+                onToggle = { toggle() },
                 onOpen = { a.onOpenTask(item.row.id) },
                 onFold = { a.vm.toggleSubtasks(item.row) },
                 dateGroup = dateGroup,
                 faded = faded,
+                turning = turning,
+                actions = actions,
             )
         }
     }
@@ -267,7 +280,7 @@ private fun TaskRowIn(
 
 /** A row in the box under its task: a subtask, or the line that adds one. */
 @Composable
-private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Modifier = Modifier, swipe: Boolean = true) {
+private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Modifier = Modifier, swipe: Boolean = true, moves: List<CustomAccessibilityAction> = emptyList()) {
     val c = MaterialTheme.colorScheme
     val top = if (slot.boxStart) 14.dp else 0.dp
     val bottom = if (slot.boxEnd) 14.dp else 0.dp
@@ -278,7 +291,7 @@ private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Mod
         if (!slot.boxStart) HorizontalDivider(Modifier.padding(start = 42.dp, end = 12.dp), color = c.onSurface.copy(alpha = 0.09f))
         val item = slot.item
         if (item != null) {
-            TaskRowIn(a, look, item, c.surfaceContainerHigh, modifier.padding(start = (24 * (item.depth - 1).coerceIn(0, 2)).dp), swipe = swipe)
+            TaskRowIn(a, look, item, c.surfaceContainerHigh, modifier.padding(start = (24 * (item.depth - 1).coerceIn(0, 2)).dp), swipe = swipe, moves = moves)
         } else if (slot.addTo != null) {
             AddSubtask(
                 typing = a.adding == slot.root,
@@ -347,9 +360,10 @@ private fun MainList(ui: TasksUi, listState: LazyListState, vm: TasksViewModel, 
                     ReorderableItem(drag.reorder, key = item.row.id, enabled = movable && drag.canMove(item.row.id)) { dragging ->
                         // The swipe lies around the drag: once a held task moves, its drag has the finger.
                         val held = if (movable && !item.row.done) with(drag) { dragged(item) } else Modifier
+                        val steps = if (movable && !item.row.done) drag.moveActions(item.row.id) else emptyList()
                         CardRow(l, last = i == slots.lastIndex, lifted = dragging) {
-                            if (slot.inBox) BoxedRow(a, look, slot, held, swipe = !dragging)
-                            else TaskRowIn(a, look, item, if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow, held, swipe = !dragging)
+                            if (slot.inBox) BoxedRow(a, look, slot, held, swipe = !dragging, moves = steps)
+                            else TaskRowIn(a, look, item, if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow, held, swipe = !dragging, moves = steps)
                         }
                     }
                 }
@@ -401,7 +415,7 @@ private fun ListHeader(
     s: HomeSection,
     folded: Boolean,
     dragging: Boolean,
-    moves: List<androidx.compose.ui.semantics.CustomAccessibilityAction>,
+    moves: List<CustomAccessibilityAction>,
     modifier: Modifier,
     onFold: () -> Unit,
     onAdd: (() -> Unit)?,

@@ -1,6 +1,9 @@
 package app.metanotes.ui.tasks
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -24,6 +27,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -34,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.metanotes.R
+import app.metanotes.ui.theme.LocalExtraColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
@@ -59,6 +65,16 @@ data class TaskSwipes(val toRight: SwipeAction? = SwipeAction.TOGGLE_DONE, val t
      * the distance counts, never the speed: a quick flick must not delete.
      */
     fun at(offset: Float, width: Int): SwipeAction? = side(offset)?.takeIf { width > 0 && abs(offset) >= it.distance * width }
+
+    /**
+     * Where the row is drawn for a finger at [offset]: past 40% the side that doesn't delete follows more slowly, as
+     * there is nothing further to reach.
+     */
+    fun drawn(offset: Float, width: Int): Float {
+        val slow = 0.4f * width
+        return if (side(offset) != SwipeAction.TOGGLE_DONE || abs(offset) <= slow) offset
+        else (slow + (abs(offset) - slow) * 0.35f) * if (offset < 0) -1 else 1
+    }
 
     /** How far the row may follow the finger: not at all towards a side without an action. */
     fun limit(offset: Float, width: Int): Float =
@@ -115,22 +131,36 @@ fun SwipeableTask(
             ),
     ) {
         side?.let { Behind(it, done, toRight = offset.value > 0, armed = armed != null, Modifier.matchParentSize()) }
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
+        Box(Modifier.offset { IntOffset(swipes.drawn(offset.value, width).roundToInt(), 0) }) { content() }
     }
 }
 
-/** The coloured band behind a swiped row: the action's icon and name at the side that opens. */
+/**
+ * What shows behind a swiped row: the action's icon and name at the side that opens, grey until the finger is far
+ * enough; then green for done or red for delete, and the icon grows.
+ */
 @Composable
 private fun Behind(action: SwipeAction, done: Boolean, toRight: Boolean, armed: Boolean, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
+    val x = LocalExtraColors.current
     val delete = action == SwipeAction.DELETE
-    val back = if (delete) { if (armed) c.error else c.errorContainer } else { if (armed) c.primary else c.primaryContainer }
-    val front = if (delete) { if (armed) c.onError else c.onErrorContainer } else { if (armed) c.onPrimary else c.onPrimaryContainer }
-    val label = stringResource(if (delete) R.string.delete else if (done) R.string.swipe_reopen else R.string.swipe_complete)
+    val back by animateColorAsState(if (!armed) c.surfaceContainerHigh else if (delete) x.swipeDelete else x.swipeDone, tween(150), label = "swipe")
+    val front by animateColorAsState(if (!armed) c.onSurfaceVariant else if (delete) Color.White else x.onSwipeDone, tween(150), label = "swipe text")
+    val grow by animateFloatAsState(if (armed) 1.2f else 1f, tween(150), label = "swipe icon")
+    val label = stringResource(
+        when {
+            delete -> if (armed) R.string.swipe_let_go_delete else R.string.delete
+            done -> R.string.swipe_reopen
+            else -> R.string.state_done
+        },
+    )
+    val icon = if (delete) R.drawable.ic_delete else if (done) R.drawable.ic_undo else R.drawable.ic_check
     Box(modifier.background(back).padding(horizontal = 20.dp), contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(painterResource(if (delete) R.drawable.ic_delete else R.drawable.ic_check_circle), null, Modifier.size(22.dp), tint = front)
+            val mark = @Composable { Icon(painterResource(icon), null, Modifier.size(22.dp).scale(grow), tint = front) }
+            if (toRight) mark()
             Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = front, maxLines = 1)
+            if (!toRight) mark()
         }
     }
 }

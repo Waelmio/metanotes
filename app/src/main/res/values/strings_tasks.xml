@@ -129,7 +129,7 @@
         <item quantity="other">Delete this task and its %d subtasks?</item>
     </plurals>
     <!-- Shown behind a task while it is swiped to the right -->
-    <string name="swipe_complete">Complete</string>
+    <string name="swipe_let_go_delete">Let go to delete</string>
     <string name="swipe_reopen">Open again</string>
     <plurals name="tasks_deleted">
         <item quantity="one">Task deleted</item>

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -95,7 +96,9 @@ class TaskDrag internal constructor(
 fun rememberTaskDrag(open: List<TaskItem>, listId: Long, place: (List<TaskRow>, Long) -> Job): TaskDrag {
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(open)
-    val drag = remember(listId) { TaskDrag(LazyListState(), scope, { current }, place) }
+    // Saved, so coming back from a task shows the list where it was.
+    val listState = rememberSaveable(listId, saver = LazyListState.Saver) { LazyListState() }
+    val drag = remember(listState) { TaskDrag(listState, scope, { current }, place) }
     drag.reorderState = rememberReorderableLazyListState(drag.listState) { from, to -> drag.over(from.key, to.key) }
     return drag
 }

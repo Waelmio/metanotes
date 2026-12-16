@@ -15,6 +15,14 @@ class MarkdownAnalyzerTest {
     }
 
     @Test
+    fun onlyATopHeadingOnTheFirstLineIsTheTitle() {
+        assertTrue(analyze("# Title\ntext").startsWithHeading1())
+        for (s in listOf("", "Title\ntext", "Title", "## Title\ntext", "text\n# Title", "\n# Title", "#Title")) {
+            assertEquals(false, analyze(s).startsWithHeading1(), s)
+        }
+    }
+
+    @Test
     fun setextHeadingHasNoHiddenMarkers() {
         val a = analyze("Title\n=====\n")
         assertTrue(a.markers.isEmpty())

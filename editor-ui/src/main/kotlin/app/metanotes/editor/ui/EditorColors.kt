@@ -94,8 +94,8 @@ data class EditorSettings(
     /** Space left and right of the text. Checkboxes can be tapped in it. */
     val sideMargin: Dp = 16.dp,
     /**
-     * Draws the note's first line as its title: bigger, bold, with a gap below it. The text is unchanged (a
-     * `#` at its start still shows on the cursor line).
+     * Draws a `# Heading` on the note's first line as its title: bigger than other headings, with a gap below
+     * it. A first line without `#` looks like any other line. The text is unchanged.
      */
     val titleFirstLine: Boolean = false,
 )

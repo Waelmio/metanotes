@@ -167,6 +167,9 @@ private fun SetupNavigation(root: RootViewModel) {
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.back() },
+        transitionSpec = { ScreenMotion.forward(this) },
+        popTransitionSpec = { ScreenMotion.back(this) },
+        predictivePopTransitionSpec = { ScreenMotion.back(this) },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
@@ -193,6 +196,9 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.back() },
+        transitionSpec = { ScreenMotion.forward(this) },
+        popTransitionSpec = { ScreenMotion.back(this) },
+        predictivePopTransitionSpec = { ScreenMotion.back(this) },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),

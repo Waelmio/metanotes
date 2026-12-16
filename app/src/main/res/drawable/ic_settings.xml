@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A cog, drawn in the line style of the other icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M12,9a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM12,2v3M12,19v3M4.2,4.2l2.1,2.1M17.7,17.7l2.1,2.1M2,12h3M19,12h3M4.2,19.8l2.1,-2.1M17.7,6.3l2.1,-2.1"
+        android:pathData="M12,8.8a3.2,3.2 0,1 1,0 6.4a3.2,3.2 0,1 1,0 -6.4zM10.27,4.80L10.52,2.11L13.48,2.11L13.73,4.80L15.87,5.69L17.95,3.96L20.04,6.05L18.31,8.13L19.20,10.27L21.89,10.52L21.89,13.48L19.20,13.73L18.31,15.87L20.04,17.95L17.95,20.04L15.87,18.31L13.73,19.20L13.48,21.89L10.52,21.89L10.27,19.20L8.13,18.31L6.05,20.04L3.96,17.95L5.69,15.87L4.80,13.73L2.11,13.48L2.11,10.52L4.80,10.27L5.69,8.13L3.96,6.05L6.05,3.96L8.13,5.69z"
         android:strokeWidth="2" android:strokeColor="#FF000000" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

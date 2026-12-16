@@ -266,11 +266,11 @@ fun SettingsScreen(
                     Value(intervalText(interval))
                 }
                 SettingRow(onClick = { vm.setWifiOnly(!wifiOnly) }, role = Role.Switch) {
-                    Label(stringResource(R.string.settings_wifi_only), stringResource(R.string.settings_wifi_only_help), Modifier.weight(1f))
+                    Label(stringResource(R.string.settings_wifi_only), stringResource(R.string.settings_wifi_only_help), Modifier.weight(1f).padding(end = 16.dp))
                     Switch(checked = wifiOnly, onCheckedChange = null)
                 }
                 SettingRow(onClick = { vm.setAllPictures(!allPictures) }, role = Role.Switch) {
-                    Label(stringResource(R.string.settings_all_pictures), stringResource(R.string.settings_all_pictures_help), Modifier.weight(1f))
+                    Label(stringResource(R.string.settings_all_pictures), stringResource(R.string.settings_all_pictures_help), Modifier.weight(1f).padding(end = 16.dp))
                     Switch(checked = allPictures, onCheckedChange = null)
                 }
                 SettingRow {

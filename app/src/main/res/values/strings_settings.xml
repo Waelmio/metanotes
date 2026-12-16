@@ -7,9 +7,9 @@
     <string name="settings_off">Off</string>
     <string name="settings_background_help">Your own changes are sent a few seconds after you make them, whatever you choose here. With “Only on Wi-Fi” on, they wait for Wi-Fi.</string>
     <string name="settings_wifi_only">Only on Wi-Fi</string>
-    <string name="settings_wifi_only_help">For everything the app syncs by itself, also your own changes and pictures: they stay on this phone until there is Wi-Fi. Sync now asks first.</string>
+    <string name="settings_wifi_only_help">Changes wait on this phone until there is Wi-Fi.</string>
     <string name="settings_all_pictures">Download all pictures</string>
-    <string name="settings_all_pictures_help">So every note shows its pictures offline too. Uses more storage, and mobile data unless “Only on Wi-Fi” is on. Off: a picture is downloaded when you first open its note.</string>
+    <string name="settings_all_pictures_help">Off: a picture is downloaded when you first open its note.</string>
     <string name="settings_notes">Notes</string>
     <string name="settings_start_view">Start view</string>
     <string name="settings_grid">Grid</string>

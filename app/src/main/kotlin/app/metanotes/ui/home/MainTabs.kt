@@ -14,12 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +46,6 @@ import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.TasksRepository
 import app.metanotes.ui.tasks.todayFlow
-import app.metanotes.ui.theme.LocalExtraColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -119,15 +117,8 @@ private fun androidx.compose.foundation.layout.RowScope.TabItem(selected: Boolea
     ) {
         if (selected) Box(Modifier.align(Alignment.TopCenter).width(40.dp).height(3.dp).background(c.primary, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box {
+            BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 99) "99+" else badge.toString()) } }) {
                 Icon(painterResource(icon), null, Modifier.size(22.dp), tint = color)
-                if (badge > 0) {
-                    Box(
-                        Modifier.offset(x = 14.dp, y = (-4).dp).widthIn(min = 16.dp).height(16.dp)
-                            .background(LocalExtraColors.current.attention, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(if (badge > 99) "99+" else badge.toString(), color = androidx.compose.ui.graphics.Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                }
             }
             Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = color)
         }

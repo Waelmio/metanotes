@@ -264,8 +264,8 @@ private fun wantedKeys(
     val keys = LinkedHashSet<SpanKey>()
     val ga = bs + wa
     val gb = bs + wb
-    // The note's first line as its title (only in the block holding the note's start).
-    val titleEnd = if (title && bs == 0 && a.text.isNotEmpty()) minOf(a.lineIndex.lineEnd(0), be) else -1
+    // A "# Heading" on the note's first line is its title (only in the block holding the note's start).
+    val titleEnd = if (title && bs == 0 && a.startsWithHeading1()) minOf(a.lineIndex.lineEnd(0), be) else -1
     if (titleEnd > 0 && ga < titleEnd) keys.add(SpanKey(KIND_TITLE, 0, titleEnd))
     for (s in a.styles) {
         if (s.end <= ga || s.start >= gb || s.kind == StyleKind.LIST_ITEM) continue

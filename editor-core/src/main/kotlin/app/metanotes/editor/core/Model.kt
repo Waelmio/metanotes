@@ -94,4 +94,11 @@ class Analysis(
     val images: List<ImageRange> = emptyList(),
 ) {
     val isFull: Boolean get() = changedStart == 0 && changedEnd == text.length
+
+    /** The first line is a top heading (`# Title`). */
+    fun startsWithHeading1(): Boolean {
+        if (text.isEmpty()) return false
+        val end = lineIndex.lineEnd(0)
+        return styles.any { it.kind == StyleKind.HEADING1 && it.start < end }
+    }
 }

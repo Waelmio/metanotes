@@ -52,7 +52,6 @@
     <string name="unfavourite">Remove from favourites</string>
     <string name="more">More options</string>
     <string name="full_text_mode">Full text mode</string>
-    <string name="formatted_mode">Formatted mode</string>
     <string name="delete_note">Delete</string>
     <string name="note_missing">This note no longer exists.</string>
     <string name="setup_title">Your notes, on your own Nextcloud</string>

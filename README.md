@@ -84,3 +84,11 @@ Phones accept an update only if it is signed with the same key as the installed 
 3. **Back up `.secrets/metanotes-release.p12` and the password** outside the project: deleting the project's folder deletes the key too. Without them, no new version can update the app on phones that already have it.
 
 To release, publish a release on GitHub with a tag like `v0.2`, higher than the last one. GitHub then builds the signed app and adds `MetaNotes-0.2.apk` to it.
+
+## Inspired by
+
+Ideas only, no code or artwork copied:
+
+- [Agendula](https://codeberg.org/jlmakiola/agendula) (MIT)
+- [Tasks.org](https://github.com/tasks/tasks) (GPL-3.0)
+- [Nextcloud Notes Android](https://github.com/nextcloud/notes-android) (GPL-3.0)

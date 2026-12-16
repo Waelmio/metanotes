@@ -38,10 +38,8 @@
     <string name="repeats">Repeats</string>
     <string name="show_hide_subtasks">Show or hide subtasks</string>
     <string name="subtasks_count">%1$d/%2$d</string>
-    <string name="subtasks_count_long">· %1$d/%2$d subtasks</string>
     <string name="completed_count">Completed · %d</string>
     <string name="add_task_to">Add a task to %s</string>
-    <string name="add_task">Add a task</string>
     <string name="new_task">New task</string>
     <string name="list_read_only">View only</string>
     <string name="list_on_this_phone">On this phone</string>
@@ -145,6 +143,20 @@
     <string name="task_notes_hint">Add notes</string>
     <string name="add_subtask">Add a subtask</string>
     <string name="subtask_title_hint">Subtask</string>
+    <string name="subtasks_title">Subtasks</string>
+    <string name="count_of">%1$d of %2$d</string>
+    <plurals name="days_late">
+        <item quantity="one">%d day late</item>
+        <item quantity="other">%d days late</item>
+    </plurals>
+    <string name="late_today">Late</string>
+    <string name="starts_on">Starts %s</string>
+    <!-- The small buttons for what isn't set -->
+    <string name="add_due">Due date</string>
+    <string name="add_reminder_short">Reminder</string>
+    <string name="add_tag_short">Tag</string>
+    <string name="add_start">Start date</string>
+    <string name="add_subtask_short">Subtask</string>
     <string name="field_due">Due</string>
     <string name="field_reminders">Reminders</string>
     <string name="field_priority">Priority</string>
@@ -163,9 +175,6 @@
     <string name="field_order">order</string>
     <string name="field_repeat_lower">repeat</string>
     <string name="field_reminders_lower">reminders</string>
-    <string name="not_set">Not set</string>
-    <string name="no_reminders">None</string>
-    <string name="reminder_needs_date">None</string>
     <string name="does_not_repeat">Does not repeat</string>
     <string name="repeat_closes">Ticking it closes the task, as this rule is too complex to move it on.</string>
     <string name="repeat_daily">Every day</string>
@@ -214,7 +223,6 @@
     <string name="add_tag">+ Add</string>
     <string name="add_tag_title">Add a tag</string>
     <string name="remove_tag">Remove tag %s</string>
-    <string name="remove_date">Remove</string>
     <string name="created_on">Created %s</string>
     <string name="kept_from_other_apps">Also kept unchanged from other apps: %s.</string>
     <string name="kept_location">location</string>
@@ -267,7 +275,6 @@
     <string name="reminder_2_weeks">2 weeks before</string>
     <string name="reminder_pick">Pick date and time…</string>
     <string name="remove_reminder">Remove reminder</string>
-    <string name="add_reminder">Add reminder</string>
     <string name="notifications_off_title">Notifications are off.</string>
     <string name="notifications_off_text">Reminders can\'t show until they are allowed.</string>
     <string name="allow_notifications">Allow notifications</string>

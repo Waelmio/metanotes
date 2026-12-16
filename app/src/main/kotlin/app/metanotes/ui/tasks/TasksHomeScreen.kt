@@ -604,7 +604,7 @@ private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
         fontSize = 14.sp,
         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
         color = if (on) c.primary else c.onSurface,
-        modifier = Modifier.height(34.dp).clip(shape)
+        modifier = Modifier.heightIn(min = 34.dp).clip(shape)
             .then(if (on) Modifier.background(c.primaryContainer) else Modifier.border(1.dp, c.outlineVariant, shape))
             .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     )

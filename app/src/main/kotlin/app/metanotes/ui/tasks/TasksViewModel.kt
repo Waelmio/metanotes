@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.metanotes.backend.ical.ICalEdit
 import app.metanotes.backend.ical.Repeats
-import app.metanotes.backend.ical.TaskTime
 import app.metanotes.data.AppSettings
 import app.metanotes.data.NotesRepository
 import app.metanotes.data.PriorityLook
@@ -26,10 +25,8 @@ import app.metanotes.tasks.TaskTicks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi

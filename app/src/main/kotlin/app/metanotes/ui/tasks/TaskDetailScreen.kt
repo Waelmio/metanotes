@@ -22,8 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -60,7 +59,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,6 +79,7 @@ import app.metanotes.backend.ical.Repeats
 import app.metanotes.backend.ical.TaskMerge
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
+import app.metanotes.data.PriorityLook
 import app.metanotes.tasks.TaskFields
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.Instant
@@ -102,6 +104,9 @@ fun TaskDetailScreen(
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSubs by rememberSaveable { mutableStateOf(0) }
+    // The priority's choices, and the line for a new subtask, opened by their buttons.
+    var setPriority by rememberSaveable { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var pickedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     // Opened from a reminder's "Later…": the sheet is up first.
     var showLater by rememberSaveable { mutableStateOf(later) }
@@ -128,7 +133,7 @@ fun TaskDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(Modifier.size(8.dp).background(listColor(list), CircleShape))
+                            Box(Modifier.size(8.dp).background(listStripe(list, c.surfaceContainer), CircleShape))
                             Text(listName(list), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             if (canMove) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
                         }
@@ -153,8 +158,8 @@ fun TaskDetailScreen(
                 if (ui.conflict.isNotEmpty()) ConflictCard(ui.conflict, writable, vm::useMine, vm::keepThis)
                 if (!writable) Notice(stringResource(R.string.task_read_only))
 
-                // Done circle and title.
-                Row(Modifier.padding(start = 6.dp, end = 20.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
+                // Tick box and title.
+                Row(Modifier.padding(start = 4.dp, end = 20.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
                     DoneBox(v.done, DueText.late(t.done, t.dueDay, t.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setDone(!v.done) }, size = 26.dp)
                     EditableText(
                         stored = t.summary,
@@ -165,81 +170,100 @@ fun TaskDetailScreen(
                             textDecoration = if (v.done) TextDecoration.LineThrough else null,
                         ),
                         onChange = vm::setTitle,
-                        modifier = Modifier.weight(1f).padding(start = 2.dp, top = 6.dp),
+                        modifier = Modifier.weight(1f).padding(start = 2.dp, top = 9.dp),
                     )
                 }
-                EditableText(
+                if (writable || t.description.isNotBlank()) EditableText(
                     stored = t.description,
                     hint = stringResource(R.string.task_notes_hint),
                     enabled = writable,
                     style = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = c.onSurfaceVariant),
                     onChange = vm::setNotes,
                     singleLine = false,
-                    modifier = Modifier.fillMaxWidth().padding(start = 58.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 54.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 )
-
-                Subtasks(ui, writable, onOpenTask, vm)
-                HorizontalDivider(color = c.outlineVariant, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
 
                 val today = LocalDate.now()
                 val use24h = DateFormat.is24HourFormat(LocalContext.current)
                 val words = dueWords()
                 val zone = ZoneId.systemDefault()
                 val late = DueText.late(t.done, t.dueDay, t.dueAt, today, System.currentTimeMillis())
-                Field(stringResource(R.string.field_due), onClick = if (writable) ({ dialog = "due" }) else null) {
-                    val d = v.due
-                    if (d == null) Text(stringResource(R.string.not_set), color = c.onSurfaceVariant)
-                    else Text(
-                        DueText.label(d.dayHere(zone).toEpochDay(), d.timeHere(zone)?.let { it.hour * 60 + it.minute }, today, use24h, words),
-                        color = if (late) c.error else c.onSurface,
-                        fontWeight = if (late) FontWeight.Bold else FontWeight.Medium,
-                    )
-                }
-                Field(stringResource(R.string.field_reminders), onClick = if (writable) ({ dialog = "reminders" }) else null) {
-                    val allDay = java.time.LocalTime.of(allDayMinute / 60, allDayMinute % 60)
-                    val rings = v.alarms.filter { TaskFields.ringable(it, v) }.mapNotNull { AlarmTimes.ringAt(it, v, zone, allDay) }.sorted()
-                    if (rings.isEmpty()) Text(stringResource(R.string.no_reminders), color = c.onSurfaceVariant)
-                    else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (r in rings) Pill(ringLabel(r, zone, today, use24h, words))
-                    }
-                }
-                Field(stringResource(R.string.field_priority), onClick = null) { PriorityChoice(v.priority, writable, vm::setPriority) }
-                Field(stringResource(R.string.field_tags), onClick = null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (tag in v.categories) {
-                            val remove = stringResource(R.string.remove_tag, tag)
-                            Row(
-                                Modifier.clip(RoundedCornerShape(8.dp)).background(c.primaryContainer)
-                                    .clickable(enabled = writable, onClickLabel = remove) { vm.setTags(v.categories - tag) }
-                                    .padding(start = 10.dp, end = if (writable) 6.dp else 10.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(tag, color = c.primary, fontWeight = FontWeight.SemiBold)
-                                if (writable) Icon(painterResource(R.drawable.ic_close), null, Modifier.padding(start = 4.dp).size(14.dp), tint = c.primary)
+                val allDay = java.time.LocalTime.of(allDayMinute / 60, allDayMinute % 60)
+                val rings = v.alarms.filter { TaskFields.ringable(it, v) }.mapNotNull { AlarmTimes.ringAt(it, v, zone, allDay) }.sorted()
+                fun day(x: TaskTime) = DueText.label(x.dayHere(zone).toEpochDay(), x.timeHere(zone)?.let { it.hour * 60 + it.minute }, today, use24h, words)
+                fun opens(name: String): (() -> Unit)? = if (writable) ({ dialog = name }) else null
+
+                // What is set, each with its icon.
+                val facts = buildList<@Composable () -> Unit> {
+                    v.due?.let { d ->
+                        add {
+                            Fact(R.drawable.ic_calendar, stringResource(R.string.field_due), opens("due")) {
+                                Text(day(d), color = if (late) c.error else c.onSurface, fontWeight = if (late) FontWeight.Bold else FontWeight.Medium)
+                                if (late) {
+                                    val days = (today.toEpochDay() - (t.dueDay ?: today.toEpochDay())).toInt()
+                                    Small(if (days > 0) pluralStringResource(R.plurals.days_late, days, days) else stringResource(R.string.late_today))
+                                }
                             }
                         }
-                        if (writable) Text(
-                            stringResource(R.string.add_tag), color = c.onSurfaceVariant,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { dialog = "tag" }.padding(horizontal = 6.dp, vertical = 4.dp),
-                        )
+                    }
+                    if (rings.isNotEmpty()) add {
+                        Fact(R.drawable.ic_bell, stringResource(R.string.field_reminders), opens("reminders")) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (r in rings) Pill(ringLabel(r, zone, today, use24h, words))
+                            }
+                        }
+                    }
+                    v.start?.let { s ->
+                        add { Fact(R.drawable.ic_start, stringResource(R.string.field_start), opens("start")) { Text(stringResource(R.string.starts_on, day(s)), fontWeight = FontWeight.Medium) } }
+                    }
+                    v.rrule?.let { rule ->
+                        add {
+                            Fact(R.drawable.ic_repeat, stringResource(R.string.field_repeat), opens("repeat")) {
+                                val days = (v.due ?: v.start)?.allDay ?: true
+                                Text(Repeats.describe(rule, days, zone), fontWeight = FontWeight.Medium)
+                                Small(stringResource(if (Repeats.parse(rule, days, zone) != null) R.string.repeat_moves else R.string.repeat_closes))
+                            }
+                        }
+                    }
+                    val band = TaskViews.band(v.priority)
+                    if (band != TaskViews.Band.NONE || setPriority && writable) add {
+                        Fact(R.drawable.ic_flag, stringResource(R.string.field_priority), null) {
+                            if (writable) PriorityChoice(v.priority, vm::setPriority) else PriorityMark(band, PriorityLook.LABEL)
+                        }
+                    }
+                    if (v.categories.isNotEmpty()) add {
+                        Fact(R.drawable.ic_tag, stringResource(R.string.field_tags), null) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (tag in v.categories) TagChip(tag, if (writable) ({ vm.setTags(v.categories - tag) }) else null)
+                                if (writable) Text(
+                                    stringResource(R.string.add_tag), color = c.primary, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { dialog = "tag" }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
                 }
-                Field(stringResource(R.string.field_start), onClick = if (writable) ({ dialog = "start" }) else null) {
-                    val s = v.start
-                    if (s == null) Text(stringResource(R.string.not_set), color = c.onSurfaceVariant)
-                    else Text(DueText.label(s.dayHere(zone).toEpochDay(), s.timeHere(zone)?.let { it.hour * 60 + it.minute }, today, use24h, words), fontWeight = FontWeight.Medium)
-                }
-                Field(stringResource(R.string.field_repeat), onClick = if (writable) ({ dialog = "repeat" }) else null) {
-                    val rule = v.rrule
-                    val allDay = (v.due ?: v.start)?.allDay ?: true
-                    if (rule == null) Text(stringResource(R.string.does_not_repeat), color = c.onSurfaceVariant)
-                    else Column {
-                        Text(Repeats.describe(rule, allDay, zone), fontWeight = FontWeight.Medium)
-                        Text(
-                            stringResource(if (Repeats.parse(rule, allDay, zone) != null) R.string.repeat_moves else R.string.repeat_closes),
-                            fontSize = 13.sp, color = c.onSurfaceVariant, lineHeight = 18.sp,
-                        )
+                if (facts.isNotEmpty()) Card {
+                    facts.forEachIndexed { i, fact ->
+                        if (i > 0) HorizontalDivider(color = c.outlineVariant)
+                        fact()
                     }
+                }
+                if (ui.subtasks.isNotEmpty() || adding) Subtasks(ui, writable, adding, { adding = it }, onOpenTask, vm)
+
+                // What isn't set yet: a small button each.
+                if (writable) FlowRow(
+                    Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (v.due == null) AddButton(R.drawable.ic_calendar, R.string.add_due) { dialog = "due" }
+                    if (rings.isEmpty()) AddButton(R.drawable.ic_bell, R.string.add_reminder_short) { dialog = "reminders" }
+                    if (TaskViews.band(v.priority) == TaskViews.Band.NONE && !setPriority) AddButton(R.drawable.ic_flag, R.string.field_priority) { setPriority = true }
+                    if (v.categories.isEmpty()) AddButton(R.drawable.ic_tag, R.string.add_tag_short) { dialog = "tag" }
+                    if (v.start == null) AddButton(R.drawable.ic_start, R.string.add_start) { dialog = "start" }
+                    if (v.rrule == null) AddButton(R.drawable.ic_repeat, R.string.field_repeat) { dialog = "repeat" }
+                    if (ui.subtasks.isEmpty() && !adding) AddButton(R.drawable.ic_subtask, R.string.add_subtask_short) { adding = true }
                 }
                 Spacer(Modifier.height(16.dp))
                 Footer(v)
@@ -352,42 +376,91 @@ private fun EditableText(
     }
 }
 
+/** A group of rows on a card of its own. */
 @Composable
-private fun Subtasks(ui: TaskDetailUi, writable: Boolean, onOpenTask: (Long) -> Unit, vm: TaskDetailViewModel) {
+private fun Card(content: @Composable () -> Unit) {
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) { content() }
+}
+
+/** "1 of 3", and the subtasks with the line that adds one. */
+@Composable
+private fun Subtasks(ui: TaskDetailUi, writable: Boolean, adding: Boolean, setAdding: (Boolean) -> Unit, onOpenTask: (Long) -> Unit, vm: TaskDetailViewModel) {
     val c = MaterialTheme.colorScheme
-    var adding by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.padding(start = 40.dp, end = 12.dp)) {
+    val done = ui.subtasks.count { it.done }
+    val all = ui.subtasks.size
+    Card {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.subtasks_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
+            if (all > 0) Text(stringResource(R.string.count_of, done, all), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
+        }
+        if (all > 0) ProgressLine(done, all, 4.dp, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
         for (s in ui.subtasks) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.Top) {
                 DoneBox(s.done, DueText.late(s.done, s.dueDay, s.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setSubDone(s.id, !s.done) }, size = 20.dp, faded = s.done)
-                Text(
-                    s.summary.ifBlank { stringResource(R.string.untitled) },
-                    fontSize = 15.sp,
-                    color = if (s.done) c.onSurfaceVariant else c.onSurface,
-                    textDecoration = if (s.done) TextDecoration.LineThrough else null,
-                    modifier = Modifier.weight(1f).clickable { onOpenTask(s.id) }.padding(vertical = 10.dp),
+                StrikeText(
+                    AnnotatedString(s.summary.ifBlank { stringResource(R.string.untitled) }), s.done, TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                    Modifier.weight(1f).clickable { onOpenTask(s.id) }.padding(top = 14.dp, bottom = 14.dp, end = 12.dp),
                 )
             }
         }
-        if (writable) {
-            AddSubtask(adding, onStart = { adding = true }, onAdd = vm::addSubtask, onStop = { adding = false })
+        if (writable) Box(Modifier.padding(start = 4.dp)) {
+            AddSubtask(adding, onStart = { setAdding(true) }, onAdd = vm::addSubtask, onStop = { setAdding(false) })
+        }
+    }
+}
+
+/** One thing that is set: its icon ([name] for screen readers) and its value; [onClick] changes it. */
+@Composable
+private fun Fact(icon: Int, name: String, onClick: (() -> Unit)?, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(painterResource(icon), name, Modifier.size(20.dp), tint = c.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalTextStyle provides TextStyle(fontSize = 15.sp),
+                androidx.compose.material3.LocalContentColor provides c.onSurface,
+            ) { content() }
         }
     }
 }
 
 @Composable
-private fun Field(label: String, onClick: (() -> Unit)?, content: @Composable () -> Unit) {
+private fun Small(text: String) {
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A small button for something that isn't set. */
+@Composable
+private fun AddButton(icon: Int, label: Int, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.heightIn(min = 40.dp).clip(shape).border(1.dp, c.outlineVariant, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
+        Text(stringResource(label), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TagChip(tag: String, onRemove: (() -> Unit)?) {
+    val c = MaterialTheme.colorScheme
+    val remove = stringResource(R.string.remove_tag, tag)
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(c.primaryContainer)
+            .then(if (onRemove != null) Modifier.clickable(onClickLabel = remove, onClick = onRemove) else Modifier)
+            .padding(start = 10.dp, end = if (onRemove != null) 6.dp else 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(96.dp))
-        Box(Modifier.weight(1f)) {
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.material3.LocalTextStyle provides TextStyle(fontSize = 15.sp),
-            ) { content() }
-        }
+        Text(tag, color = c.primary, fontWeight = FontWeight.SemiBold)
+        if (onRemove != null) Icon(painterResource(R.drawable.ic_close), null, Modifier.padding(start = 4.dp).size(14.dp), tint = c.primary)
     }
 }
 
@@ -405,43 +478,27 @@ internal fun ringLabel(at: Instant, zone: ZoneId, today: LocalDate, use24h: Bool
     return DueText.label(z.toLocalDate().toEpochDay(), z.hour * 60 + z.minute, today, use24h, words)
 }
 
-/** None / Low / Medium / High (choice 13: 9 / 5 / 1); High in the attention colour as in the mockup. */
+/** None / Low / Medium / High (choice 13: 9 / 5 / 1), the chosen one with its flag. */
 @Composable
-private fun PriorityChoice(priority: Int, enabled: Boolean, onPick: (Int) -> Unit) {
+private fun PriorityChoice(priority: Int, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val attention = LocalExtraColors.current.attention
+    val x = LocalExtraColors.current
     val band = TaskViews.band(priority)
     val shape = RoundedCornerShape(10.dp)
-    Row(Modifier.clip(shape).border(1.dp, c.outlineVariant, shape)) {
-        val options = listOf(
-            Triple(TaskViews.Band.NONE, 0, R.string.priority_none),
-            Triple(TaskViews.Band.LOW, 9, R.string.priority_low),
-            Triple(TaskViews.Band.MEDIUM, 5, R.string.priority_medium),
-            Triple(TaskViews.Band.HIGH, 1, R.string.priority_high),
-        )
-        options.forEachIndexed { i, (b, value, name) ->
+    FlowRow(Modifier.clip(shape).border(1.dp, c.outlineVariant, shape)) {
+        for ((b, value) in listOf(TaskViews.Band.NONE to 0, TaskViews.Band.LOW to 9, TaskViews.Band.MEDIUM to 5, TaskViews.Band.HIGH to 1)) {
             val on = b == band
-            if (i > 0) Box(Modifier.width(1.dp).height(32.dp).background(c.outlineVariant))
-            Text(
-                stringResource(name),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = when {
-                    on && b == TaskViews.Band.HIGH -> Color.White
-                    on -> c.primary
-                    else -> c.onSurface
-                },
-                modifier = Modifier
-                    .background(
-                        when {
-                            on && b == TaskViews.Band.HIGH -> attention
-                            on -> c.primaryContainer
-                            else -> Color.Transparent
-                        },
-                    )
-                    .clickable(enabled = enabled && !on, role = Role.RadioButton) { onPick(value) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+            val high = on && b == TaskViews.Band.HIGH
+            Row(
+                Modifier.heightIn(min = 40.dp).background(if (high) x.highLabel else if (on) c.primaryContainer else Color.Transparent)
+                    .selectable(on, role = Role.RadioButton) { if (!on) onPick(value) }.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (high) Icon(painterResource(R.drawable.ic_flag_filled), null, Modifier.size(14.dp), tint = x.onPriority)
+                else if (on && b != TaskViews.Band.NONE) PriorityFlag(b, 14.dp)
+                Text(bandName(b), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (high) x.onPriority else c.onSurface)
+            }
         }
     }
 }

@@ -70,7 +70,9 @@
     <string name="quick_add_date">Date</string>
     <string name="quick_add_priority">Priority</string>
     <string name="quick_add_more">More options</string>
+    <string name="quick_add_more_set">More is set</string>
     <string name="quick_add_add">Add task</string>
+    <string name="remove_subtask">Remove %s</string>
     <string name="quick_add_no_date">No date</string>
     <!-- A date typed without an @: "Saturday?" -->
     <string name="quick_add_offer">%s?</string>

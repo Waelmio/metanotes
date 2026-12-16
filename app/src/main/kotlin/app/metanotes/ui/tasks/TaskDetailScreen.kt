@@ -80,6 +80,13 @@ import app.metanotes.backend.ical.TaskMerge
 import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.PriorityLook
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import app.metanotes.tasks.TaskDraft
+import app.metanotes.tasks.TaskDrafts
 import app.metanotes.tasks.TaskFields
 import app.metanotes.ui.theme.LocalExtraColors
 import java.time.Instant
@@ -99,6 +106,7 @@ fun TaskDetailScreen(
     onOpenTask: (Long) -> Unit,
     vm: TaskDetailViewModel = hiltViewModel<TaskDetailViewModel, TaskDetailViewModel.Factory>(key = "task-$taskId") { it.create(taskId) },
 ) {
+    if (vm.isNew) KeepDraft(vm.drafts)
     val ui by vm.ui.collectAsStateWithLifecycle()
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -128,7 +136,7 @@ fun TaskDetailScreen(
                         val moveLabel = stringResource(R.string.move_title)
                         Row(
                             Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
-                                .then(if (canMove) Modifier.clickable(onClickLabel = moveLabel, role = Role.Button) { scope.launch { move = vm.moveOffer() } } else Modifier)
+                                .then(if (canMove) Modifier.clickable(onClickLabel = moveLabel, role = Role.Button) { if (ui.draft != null) dialog = "list" else scope.launch { move = vm.moveOffer() } } else Modifier)
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -137,9 +145,20 @@ fun TaskDetailScreen(
                             Text(listName(list), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             if (canMove) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
                         }
+                        DropdownMenu(expanded = dialog == "list", onDismissRequest = { dialog = null }) {
+                            for (l in ui.lists) DropdownMenuItem(
+                                text = { Text(listName(l)) },
+                                leadingIcon = { Box(Modifier.size(10.dp).background(listColor(l), CircleShape)) },
+                                onClick = { vm.setDraftList(l.id); dialog = null },
+                            )
+                        }
                     }
                 }
-                if (t != null && !ui.gone && ui.writable) {
+                if (ui.draft != null) {
+                    Button(onClick = { vm.addNew(onBack) }, enabled = t?.summary?.isNotBlank() == true && ui.writable, modifier = Modifier.padding(end = 12.dp)) {
+                        Text(stringResource(R.string.quick_add_add), fontWeight = FontWeight.Bold)
+                    }
+                } else if (t != null && !ui.gone && ui.writable) {
                     IconButton(onClick = {
                         scope.launch {
                             deleteSubs = vm.subtaskCount()
@@ -159,8 +178,8 @@ fun TaskDetailScreen(
                 if (!writable) Notice(stringResource(R.string.task_read_only))
 
                 // Tick box and title.
-                Row(Modifier.padding(start = 4.dp, end = 20.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
-                    DoneBox(v.done, DueText.late(t.done, t.dueDay, t.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setDone(!v.done) }, size = 26.dp)
+                Row(Modifier.padding(start = if (ui.draft == null) 4.dp else 18.dp, end = 20.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
+                    if (ui.draft == null) DoneBox(v.done, DueText.late(t.done, t.dueDay, t.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setDone(!v.done) }, size = 26.dp)
                     EditableText(
                         stored = t.summary,
                         hint = stringResource(R.string.task_title_hint),
@@ -170,6 +189,7 @@ fun TaskDetailScreen(
                             textDecoration = if (v.done) TextDecoration.LineThrough else null,
                         ),
                         onChange = vm::setTitle,
+                        focusFirst = ui.draft != null && t.summary.isBlank(),
                         modifier = Modifier.weight(1f).padding(start = 2.dp, top = 9.dp),
                     )
                 }
@@ -180,7 +200,7 @@ fun TaskDetailScreen(
                     style = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = c.onSurfaceVariant),
                     onChange = vm::setNotes,
                     singleLine = false,
-                    modifier = Modifier.fillMaxWidth().padding(start = 54.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = if (ui.draft == null) 54.dp else 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 )
 
                 val today = LocalDate.now()
@@ -249,7 +269,8 @@ fun TaskDetailScreen(
                         fact()
                     }
                 }
-                if (ui.subtasks.isNotEmpty() || adding) Subtasks(ui, writable, adding, { adding = it }, onOpenTask, vm)
+                val newSubtasks = ui.draft?.subtasks.orEmpty()
+                if (ui.subtasks.isNotEmpty() || newSubtasks.isNotEmpty() || adding) Subtasks(ui, writable, adding, { adding = it }, onOpenTask, vm)
 
                 // What isn't set yet: a small button each.
                 if (writable) FlowRow(
@@ -263,10 +284,10 @@ fun TaskDetailScreen(
                     if (v.categories.isEmpty()) AddButton(R.drawable.ic_tag, R.string.add_tag_short) { dialog = "tag" }
                     if (v.start == null) AddButton(R.drawable.ic_start, R.string.add_start) { dialog = "start" }
                     if (v.rrule == null) AddButton(R.drawable.ic_repeat, R.string.field_repeat) { dialog = "repeat" }
-                    if (ui.subtasks.isEmpty() && !adding) AddButton(R.drawable.ic_subtask, R.string.add_subtask_short) { adding = true }
+                    if (ui.subtasks.isEmpty() && newSubtasks.isEmpty() && !adding) AddButton(R.drawable.ic_subtask, R.string.add_subtask_short) { adding = true }
                 }
                 Spacer(Modifier.height(16.dp))
-                Footer(v)
+                if (ui.draft == null) Footer(v)
             }
 
             move?.let { offer ->
@@ -351,8 +372,12 @@ private fun EditableText(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
+    /** Ready to type when the page opens. */
+    focusFirst: Boolean = false,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(stored)) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (focusFirst) focus.requestFocus() }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     LaunchedEffect(stored, focused) { if (!focused && field.text != stored) field = TextFieldValue(stored) }
@@ -371,9 +396,18 @@ private fun EditableText(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
         )
     }
+}
+
+/** Keeps the new task when Android closes the app in the background. */
+@Composable
+fun KeepDraft(drafts: TaskDrafts) {
+    var kept by rememberSaveable { mutableStateOf<TaskDraft?>(null) }
+    remember { drafts.restore(kept) }
+    val now by drafts.draft.collectAsStateWithLifecycle()
+    LaunchedEffect(now) { kept = now }
 }
 
 /** A group of rows on a card of its own. */
@@ -401,6 +435,15 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, adding: Boolean, setAd
                     AnnotatedString(s.summary.ifBlank { stringResource(R.string.untitled) }), s.done, TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                     Modifier.weight(1f).clickable { onOpenTask(s.id) }.padding(top = 14.dp, bottom = 14.dp, end = 12.dp),
                 )
+            }
+        }
+        ui.draft?.subtasks?.forEachIndexed { i, name ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(20.dp).border(2.dp, c.outline, RoundedCornerShape(6.dp)))
+                Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                IconButton(onClick = { vm.removeDraftSubtask(i) }) {
+                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.remove_subtask, name), Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                }
             }
         }
         if (writable) Box(Modifier.padding(start = 4.dp)) {

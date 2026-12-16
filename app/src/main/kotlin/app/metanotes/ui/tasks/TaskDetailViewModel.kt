@@ -32,6 +32,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import app.metanotes.tasks.with
+import app.metanotes.tasks.TaskFields
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -47,6 +50,9 @@ fun taskTime(date: LocalDate?, time: LocalTime?, zone: ZoneId = ZoneId.systemDef
     else -> TaskTime.At(LocalDateTime.ofInstant(date.atTime(time).atZone(zone).toInstant(), ZoneOffset.UTC), TaskTime.Zone.Utc)
 }
 
+/** Instead of a task's id: the page shows the new task of quick add ([app.metanotes.tasks.TaskDrafts]). */
+const val NEW_TASK = 0L
+
 /** What the task page shows. */
 data class TaskDetailUi(
     val loaded: Boolean = false,
@@ -56,6 +62,9 @@ data class TaskDetailUi(
     val subtasks: List<TaskRow> = emptyList(),
     /** The fields that differ in the phone's kept version (choice 9); empty without a conflict. */
     val conflict: List<TaskMerge.Field> = emptyList(),
+    /** A new task, not saved yet, with the lists it can go to. */
+    val draft: app.metanotes.tasks.TaskDraft? = null,
+    val lists: List<TaskListEntity> = emptyList(),
 ) {
     val gone: Boolean get() = loaded && (task == null || task.state == TaskState.DELETED)
     val writable: Boolean get() = list?.writable == true
@@ -71,6 +80,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     private val reminders: app.metanotes.tasks.ReminderScheduler,
     private val notifier: app.metanotes.tasks.ReminderNotifier,
     private val ticks: app.metanotes.tasks.TaskTicks,
+    val drafts: app.metanotes.tasks.TaskDrafts,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     @AssistedFactory
@@ -78,7 +88,22 @@ class TaskDetailViewModel @AssistedInject constructor(
         fun create(taskId: Long): TaskDetailViewModel
     }
 
-    val ui: StateFlow<TaskDetailUi> = repo.observeTask(taskId).flatMapLatest { t ->
+    val isNew: Boolean get() = taskId == NEW_TASK
+
+    private val draftUi = drafts.draft.filterNotNull().map { d ->
+        val list = repo.list(d.listId)
+        val f = TaskFields.of(d.ics)
+        TaskDetailUi(
+            loaded = true,
+            task = f?.let { TaskEntity(accountId = list?.accountId ?: 0, listId = d.listId, uid = it.uid, ics = d.ics, summary = "", modified = 0).with(it) },
+            v = VTodo.parse(d.ics),
+            list = list,
+            draft = d,
+            lists = list?.let { l -> TaskViews.sortLists(repo.lists(l.accountId).first()).filter { it.writable && !it.hidden } }.orEmpty(),
+        )
+    }
+
+    private val savedUi = repo.observeTask(taskId).flatMapLatest { t ->
         if (t == null) flowOf(TaskDetailUi(loaded = true))
         else {
             val subs = combine(repo.rows(t.accountId), settings.taskOrder) { rows, o ->
@@ -96,7 +121,22 @@ class TaskDetailViewModel @AssistedInject constructor(
                 )
             }
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, TaskDetailUi())
+    }
+
+    val ui: StateFlow<TaskDetailUi> = (if (isNew) draftUi else savedUi).flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, TaskDetailUi())
+
+    /** The new task goes to another list, or loses a subtask. */
+    fun setDraftList(id: Long) = drafts.change { it.copy(listId = id) }
+    fun removeDraftSubtask(index: Int) = drafts.change { it.copy(subtasks = it.subtasks.filterIndexed { i, _ -> i != index }) }
+
+    /** "Add task" on a new task's page. */
+    fun addNew(onDone: () -> Unit) {
+        val d = drafts.draft.value ?: return
+        if (VTodo.parse(d.ics)?.summary.isNullOrBlank()) return
+        drafts.set(null)
+        appScope.launch { repo.addDraft(d.listId, d.ics, d.subtasks) }
+        onDone()
+    }
 
     // Title and notes are saved after a short pause in typing, and when the page closes.
     private var pending: Pair<String?, String?> = null to null
@@ -106,6 +146,10 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun setNotes(s: String) = typed(pending.first, s)
 
     private fun typed(title: String?, notes: String?) {
+        if (isNew) {
+            drafts.change { d -> d.copy(ics = withText(d.ics, title, notes)) }
+            return
+        }
         pending = title to notes
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
@@ -118,12 +162,14 @@ class TaskDetailViewModel @AssistedInject constructor(
         val (title, notes) = pending
         pending = null to null
         if (title == null && notes == null) return
-        repo.edit(taskId) { ics ->
-            var x = ics
-            if (title != null) x = ICalEdit.summary(x, title.trim())
-            if (notes != null) x = ICalEdit.description(x, notes.trimEnd().ifEmpty { null })
-            x
-        }
+        repo.edit(taskId) { withText(it, title, notes) }
+    }
+
+    private fun withText(ics: String, title: String?, notes: String?): String {
+        var x = ics
+        if (title != null) x = ICalEdit.summary(x, title.trim())
+        if (notes != null) x = ICalEdit.description(x, notes.trimEnd().ifEmpty { null })
+        return x
     }
 
     override fun onCleared() {
@@ -131,11 +177,22 @@ class TaskDetailViewModel @AssistedInject constructor(
     }
 
     private fun change(f: (String) -> String) {
+        if (isNew) {
+            drafts.change { it.copy(ics = f(it.ics)) }
+            return
+        }
         appScope.launch { repo.edit(taskId, f) }
     }
 
     /** A due date set for the first time brings the default reminders along. */
     private fun changeDates(f: (String) -> String) {
+        if (isNew) {
+            viewModelScope.launch {
+                val defaults = repo.reminderDefaults()
+                drafts.change { app.metanotes.tasks.Drafts.changeDates(it, defaults, f) }
+            }
+            return
+        }
         appScope.launch { repo.editDates(taskId, f) }
     }
 
@@ -152,6 +209,10 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun addReminderAt(at: java.time.Instant) = addAlarm(VTodo.Trigger.Absolute(at))
 
     private fun addAlarm(trigger: VTodo.Trigger) {
+        if (isNew) {
+            change { ICalEdit.addAlarm(it, trigger, ui.value.task?.summary.orEmpty()) }
+            return
+        }
         appScope.launch {
             repo.alarmsHandledNow(taskId)
             repo.edit(taskId) { ICalEdit.addAlarm(it, trigger, ui.value.task?.summary.orEmpty()) }
@@ -181,6 +242,10 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun addSubtask(title: String) {
         val t = ui.value.task ?: return
         if (title.isBlank()) return
+        if (isNew) {
+            drafts.change { it.copy(subtasks = it.subtasks + title.trim()) }
+            return
+        }
         appScope.launch { repo.add(t.listId, title, parentUid = t.uid) }
     }
 

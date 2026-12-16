@@ -15,6 +15,7 @@ import app.metanotes.ui.common.WithUndoBar
 import app.metanotes.ui.home.MainTab
 import app.metanotes.ui.home.MainTabs
 import app.metanotes.ui.tasks.ManageListsScreen
+import app.metanotes.ui.tasks.NEW_TASK
 import app.metanotes.ui.tasks.TaskDetailScreen
 import app.metanotes.ui.tasks.TasksHomeScreen
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -63,6 +64,10 @@ data class TaskDetail(val taskId: Long, val later: Boolean = false) : NavKey
  * tapped, so it is ticked, after the question about its open subtasks.
  */
 data class OpenTask(val taskId: Long, val later: Boolean, val tick: Boolean = false)
+
+/** The page of a new task, from quick add: nothing is saved until "Add task" there. */
+@Serializable
+data object NewTask : NavKey
 
 /** Search across the notes (opened from the home's search bar). */
 @Serializable
@@ -219,6 +224,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
                             onOpenTask = { backStack.open(TaskDetail(it)) },
                             onOpenSearch = { backStack.open(SearchPage) },
                             onOpenSettings = { backStack.open(Settings) },
+                            onNewTaskPage = { backStack.open(NewTask) },
                             onManageLists = { backStack.open(ManageListsPage) },
                             active = page.active,
                         )
@@ -237,6 +243,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
                     TaskDetailScreen(key.taskId, later = key.later, onBack = { backStack.close(key) }, onOpenTask = { backStack.open(TaskDetail(it)) })
                 }
             }
+            entry<NewTask> { key -> TaskDetailScreen(NEW_TASK, onBack = { backStack.close(key) }, onOpenTask = {}) }
             entry<NoteEditor> { key ->
                 NoteEditorScreen(
                     key.noteId,

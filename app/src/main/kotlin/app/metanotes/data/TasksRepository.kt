@@ -113,6 +113,26 @@ class TasksRepository @Inject constructor(
         return id
     }
 
+    /** Adds a new task written on its page: its whole text, and its subtasks by name. Returns its id. */
+    suspend fun addDraft(listId: Long, ics: String, subtasks: List<String>): Long? {
+        val defaults = defaultReminders.now()
+        val id = db.withTransaction {
+            val list = lists.get(listId)?.takeIf { it.writable } ?: return@withTransaction null
+            val f = TaskFields.of(ics, zone.zone()) ?: return@withTransaction null
+            val id = insert(list, ics, f, quiet = f.hasAlarms)
+            for (s in subtasks) insideAdd(listId, s, null, emptyList(), 0, f.uid, null, defaults)
+            id
+        }
+        if (id != null) changed(listId)
+        return id
+    }
+
+    /** Adds the default reminders to a task's text, with the settings of this moment. */
+    suspend fun reminderDefaults(): (String) -> String {
+        val d = defaultReminders.now()
+        return { withDefaults(it, d, clock.now()) }
+    }
+
     private suspend fun insideAdd(
         listId: Long, title: String, due: TaskTime?, tags: List<String>, priority: Int, parentUid: String?, repeat: Repeats.Rule?, defaults: DefaultReminders,
     ): Long? {
@@ -128,9 +148,14 @@ class TasksRepository @Inject constructor(
         val own = ics
         ics = withDefaults(ics, defaults, now)
         val f = TaskFields.of(ics, zone.zone())!!
+        return insert(list, ics, f, quiet = ics != own)
+    }
+
+    /** [quiet]: reminders for times already past (a repeating task's) are done with, they don't ring now. */
+    private suspend fun insert(list: TaskListEntity, ics: String, f: TaskFields, quiet: Boolean): Long {
+        val now = clock.now()
         val state = if (list.href == null) TaskState.SYNCED else TaskState.NEW
-        // Reminders for times already past (a repeating task's) are done with: they don't ring now.
-        return tasks.insert(TaskEntity(accountId = list.accountId, listId = listId, uid = f.uid, ics = ics, state = state, summary = "", modified = now, alarmsHandledUntil = if (ics == own) 0 else now).with(f))
+        return tasks.insert(TaskEntity(accountId = list.accountId, listId = list.id, uid = f.uid, ics = ics, state = state, summary = "", modified = now, alarmsHandledUntil = if (quiet) now else 0).with(f))
     }
 
     private fun withDefaults(ics: String, d: DefaultReminders, now: Long): String =

@@ -15,7 +15,7 @@ import androidx.compose.animation.togetherWith
  * other). The back gesture moves the same slide with the finger.
  */
 internal object ScreenMotion {
-    private const val MILLIS = 300
+    const val MILLIS = 300
 
     /** The screen underneath moves this part of the way, so the two look like a stack. */
     private const val UNDER = 4

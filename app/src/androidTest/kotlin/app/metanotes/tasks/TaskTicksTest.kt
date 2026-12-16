@@ -60,6 +60,19 @@ class TaskTicksTest {
 
     private suspend fun done(id: Long) = db.tasks().get(id)!!.done
 
+    @Test
+    fun aNewTaskFromItsPageIsSavedWhole() = runBlocking {
+        var ics = ICalEdit.description(ICalEdit.newTask("Trip", java.time.Instant.EPOCH), "By train")
+        ics = ICalEdit.addAlarm(ICalEdit.due(ics, TaskTime.Day(LocalDate.of(2026, 12, 1))), VTodo.Trigger.Relative(java.time.Duration.ofHours(-1), true), "Trip")
+        val id = repo.addDraft(listId, ics, listOf("Hotel", "Train"))!!
+        val t = db.tasks().get(id)!!
+        assertEquals("Trip", t.summary)
+        assertEquals("By train", t.description)
+        assertTrue("its reminder is for a time already past and stays quiet", t.alarmsHandledUntil > 0)
+        assertEquals(listOf("Hotel", "Train"), repo.subtasksOf(id).map { it.summary }.sorted())
+        assertNull("no such list", repo.addDraft(999, ics, emptyList()))
+    }
+
     /** Trip with one done and two open subtasks, one of them a subtask of a subtask. */
     private suspend fun trip(): List<Long> {
         val trip = add("Trip")

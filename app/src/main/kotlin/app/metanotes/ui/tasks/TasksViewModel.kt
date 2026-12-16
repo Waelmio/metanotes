@@ -21,6 +21,10 @@ import app.metanotes.di.ApplicationScope
 import app.metanotes.sync.NotesSync
 import app.metanotes.sync.SyncScheduler
 import app.metanotes.sync.SyncStatus
+import app.metanotes.tasks.Drafts
+import app.metanotes.tasks.QuickAddParser
+import app.metanotes.tasks.TaskDraft
+import app.metanotes.tasks.TaskDrafts
 import app.metanotes.tasks.TaskTicks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -97,6 +101,8 @@ class TasksViewModel @Inject constructor(
     private val scheduler: SyncScheduler,
     private val ticks: TaskTicks,
     private val undo: Undo,
+    /** The new task quick add and the task page are writing. */
+    val drafts: TaskDrafts,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -228,4 +234,14 @@ class TasksViewModel @Inject constructor(
      */
     suspend fun add(listId: Long, title: String, date: LocalDate?, time: LocalTime?, tags: List<String>, priority: Int, repeat: Repeats.Rule?): Long? =
         repo.add(listId, title, taskTime(date, time), tags, priority, repeat = repeat)
+
+    /** Quick add's line, and what the page set before, as one task not saved yet. */
+    suspend fun draft(line: String, parsed: QuickAddParser.Result, priority: Int, listId: Long): TaskDraft = Drafts.of(
+        drafts.draft.value, line, parsed, taskTime(parsed.date, parsed.time), priority, listId,
+        Instant.now(), LocalDate.now(), ZoneId.systemDefault(), repo.reminderDefaults(),
+    )
+
+    suspend fun reminderDefaults() = repo.reminderDefaults()
+
+    fun addDraft(d: TaskDraft) = appScope.launch { repo.addDraft(d.listId, d.ics, d.subtasks) }
 }

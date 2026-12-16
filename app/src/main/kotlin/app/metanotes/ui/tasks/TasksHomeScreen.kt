@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,8 @@ fun TasksHomeScreen(
     onOpenTask: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** The page of the new task quick add is writing. */
+    onNewTaskPage: () -> Unit,
     onManageLists: () -> Unit = {},
     /** Whether this tab is the one shown. */
     active: Boolean = true,
@@ -110,6 +113,10 @@ fun TasksHomeScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     var quickAdd by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Quick add waits while the new task's page is open.
+    var away by rememberSaveable { mutableStateOf(false) }
+    KeepDraft(vm.drafts)
+    val draft by vm.drafts.draft.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(TasksPage.MAIN) }
     // The task whose "Add a subtask" line is being typed in.
     var adding by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -118,6 +125,11 @@ fun TasksHomeScreen(
     if (!ui.tasksOn) {
         TasksOff(server = ui.server, onTurnOn = { vm.turnOn() })
         return
+    }
+    fun startQuickAdd(listId: Long?) {
+        vm.drafts.set(null)
+        away = false
+        quickAdd = listId
     }
     fun open(p: TasksPage) {
         adding = null
@@ -129,7 +141,7 @@ fun TasksHomeScreen(
         floatingActionButton = {
             if (ui.defaultList != null && adding == null) {
                 FloatingActionButton(
-                    onClick = { quickAdd = ui.defaultList?.id },
+                    onClick = { startQuickAdd(ui.defaultList?.id) },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -153,7 +165,7 @@ fun TasksHomeScreen(
                     when {
                         ui.lists.isEmpty() && ui.someHidden -> AllHidden(onManageLists)
                         ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
-                        else -> MainList(ui, mainList, vm, rows, onOpen = ::open, onAdd = { quickAdd = it })
+                        else -> MainList(ui, mainList, vm, rows, onOpen = ::open, onAdd = ::startQuickAdd)
                     }
                 } else {
                     val title = when (p) {
@@ -167,13 +179,18 @@ fun TasksHomeScreen(
             }
         }
     }
-    quickAdd?.let { listId ->
+    // Back from the page, and the draft is gone: the task was added there.
+    val added = away && draft == null
+    LaunchedEffect(added) { if (added) startQuickAdd(null) }
+    quickAdd?.takeIf { !added }?.let { listId ->
         QuickAddSheet(
             ui = ui,
             startList = listId,
             vm = vm,
-            onOpenTask = { quickAdd = null; onOpenTask(it) },
-            onDismiss = { quickAdd = null },
+            away = away,
+            setAway = { away = it },
+            onOpenPage = onNewTaskPage,
+            onDismiss = { startQuickAdd(null) },
         )
     }
 }

@@ -76,6 +76,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -86,26 +88,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.backend.ical.ICalEdit
 import app.metanotes.backend.ical.Repeats
+import app.metanotes.backend.ical.TaskTime
+import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.QuickAddSuggestions
+import app.metanotes.navigation.ScreenMotion
+import app.metanotes.tasks.Drafts
 import app.metanotes.tasks.QuickAddParser
 import app.metanotes.tasks.QuickAddSuggest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Quick add (mockup QuickAdd): one line that marks the @dates, #tags and ! it recognised. The line is the only
  * truth: the Date button shows what the line says, and what is picked there is written into the line. A date typed
  * without an @ is offered on the button. Below: what can be finished ([QuickAddSuggest]), or the help text.
- * ⚙ adds the task and opens it in full. Enter adds it and keeps the sheet open for the next one.
+ * ⚙ opens the new task's page ([onOpenPage]); nothing is saved by that, and going back leads here again with what was
+ * set there ([away]: the page is open). Enter adds the task and keeps the sheet open for the next one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: (Long) -> Unit, onDismiss: () -> Unit) {
+fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolean, setAway: (Boolean) -> Unit, onOpenPage: () -> Unit, onDismiss: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -134,6 +144,12 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     val use24h = DateFormat.is24HourFormat(context)
     val words = dueWords()
     val prio = priority ?: parsed.priority
+    // What was set on the task's page and the line doesn't say.
+    val held by vm.drafts.draft.collectAsStateWithLifecycle()
+    val heldTask = remember(held) { held?.let { VTodo.parse(it.ics) } }
+    val zone = ZoneId.systemDefault()
+    val heldDay = heldTask?.due?.dayHere(zone)
+    val heldTime = heldTask?.due?.timeHere(zone)
 
     fun setLine(line: String, at: Int = line.length) = field.edit {
         replace(0, length, line)
@@ -145,8 +161,19 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
         suggestions.firstOrNull { it.kind == QuickAddSuggest.Kind.PICK_DATE || it.kind == QuickAddSuggest.Kind.DATE }
             ?.let { QuickAddParser.Part(it.start, it.end, QuickAddParser.Kind.DATE) } ?: parsed.datePart
 
+    /** Changes the date set on the page, which the line doesn't have. */
+    fun changeHeld(due: TaskTime?) = scope.launch {
+        val defaults = vm.reminderDefaults()
+        vm.drafts.change { d -> Drafts.changeDates(d, defaults) { Repeats.dateChanged(ICalEdit.due(it, due)) } }
+    }
+
     fun picked(day: Long, minute: Int?) {
         val place = datePlace()
+        if (place == null && heldDay != null) {
+            changeHeld(taskTime(LocalDate.ofEpochDay(day), minute?.let { LocalTime.of(it / 60, it % 60) }))
+            dialog = null
+            return
+        }
         // A repeat stays, and counts from the picked date.
         val repeat = parsed.repeatWords.takeIf { place == parsed.datePart }
         setLine(QuickAddParser.withDate(text, place, LocalDate.ofEpochDay(day), minute?.let { LocalTime.of(it / 60, it % 60) }, today, use24h, repeat))
@@ -158,18 +185,44 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
         else QuickAddSuggest.accept(text, s).let { setLine(it.text, it.cursor) }
     }
 
-    fun add(open: Boolean) {
+    fun add() {
         val l = list ?: return
         if (parsed.title.isBlank()) return
         scope.launch {
-            val id = vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, parsed.repeat)
+            if (held == null) vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, parsed.repeat)
+            else vm.addDraft(vm.draft(text, parsed, prio, l.id)).join()
+            vm.drafts.set(null)
             field.clearText()
             priority = null
-            if (open && id != null) onOpenTask(id)
         }
     }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun openPage() {
+        val l = list ?: return
+        scope.launch {
+            vm.drafts.set(vm.draft(text, parsed, prio, l.id))
+            setAway(true)
+            keyboard?.hide()
+            sheet.hide()
+            onOpenPage()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val d = vm.drafts.draft.value
+        if (away && d != null) {
+            val (line, kept) = Drafts.back(d)
+            val now = VTodo.parse(d.ics)?.priority ?: 0
+            if (now != VTodo.parse(d.sent)?.priority) priority = now
+            listId = d.listId
+            vm.drafts.set(kept)
+            setLine(line)
+            setAway(false)
+            // While the page slides out, the line can't keep the focus.
+            delay(ScreenMotion.MILLIS + 100L)
+        }
+        focus.requestFocus()
+    }
     // Back from the calendar: go on typing.
     var wasPicking by remember { mutableStateOf(false) }
     LaunchedEffect(dialog) {
@@ -183,7 +236,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
         Column(Modifier.padding(top = 16.dp, bottom = 8.dp).imePadding()) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.padding(top = 3.dp).size(22.dp).border(2.dp, c.onSurfaceVariant, CircleShape))
+                Box(Modifier.padding(top = 2.dp).size(22.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
                 val lineStyle = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, color = c.onSurface)
                 var layout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
                 val mark = SpanStyle(color = c.primary, background = c.primaryContainer)
@@ -196,12 +249,12 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
                         textStyle = lineStyle,
                         cursorBrush = SolidColor(c.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                        onKeyboardAction = { add(open = false) },
+                        onKeyboardAction = { add() },
                         onTextLayout = { layout = it },
                         lineLimits = TextFieldLineLimits.MultiLine(1, 3),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
                             // A real keyboard's Enter would start a new line.
-                            (it.key == Key.Enter || it.key == Key.NumPadEnter).also { enter -> if (enter && it.type == KeyEventType.KeyDown) add(open = false) }
+                            (it.key == Key.Enter || it.key == Key.NumPadEnter).also { enter -> if (enter && it.type == KeyEventType.KeyDown) add() }
                         },
                     )
                     if (style == QuickAddSuggestions.GREY && cursor == text.length) shown.firstOrNull { it.rest.isNotEmpty() }?.let { s ->
@@ -225,11 +278,15 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
                                 val name = label(offer.date, offer.time, offer.repeat)
                                 Chip(stringResource(R.string.quick_add_offer, name), R.drawable.ic_calendar, offered = true, description = stringResource(R.string.quick_add_offer_label, name)) { setLine(offer.line) }
                             }
+                            heldDay != null -> {
+                                val rule = heldTask?.rrule?.let { Repeats.parse(it, heldTime == null, zone) }
+                                Chip(label(heldDay, heldTime, rule), R.drawable.ic_calendar, on = true) { dialog = "date" }
+                            }
                             else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
                         }
                         Box {
                             // A date in full words needs the room: then only the flag, so that the list stays in view.
-                            val flagOnly = prio == 0 && (parsed.date != null || offer != null)
+                            val flagOnly = prio == 0 && (parsed.date != null || offer != null || heldDay != null)
                             val name = stringResource(R.string.quick_add_priority)
                             Chip(
                                 if (flagOnly) null else if (prio == 0) name else priorityName(prio),
@@ -251,13 +308,21 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
                                 )
                             }
                         }
+                        heldTask?.categories?.takeIf { it.isNotEmpty() }?.let { tags ->
+                            Chip(tags.joinToString(" ") { "#$it" }, R.drawable.ic_tag, on = true) { openPage() }
+                        }
                     }
                     val ready = parsed.title.isNotBlank() && list != null
-                    IconButton(onClick = { add(open = true) }, enabled = ready) {
-                        Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.quick_add_more), tint = c.onSurfaceVariant)
+                    // Blue while the page has set something that doesn't show here.
+                    val more = held?.let(Drafts::hasMore) == true
+                    val set = stringResource(R.string.quick_add_more_set)
+                    IconButton(onClick = { openPage() }, enabled = list != null, modifier = if (more) Modifier.semantics { stateDescription = set } else Modifier) {
+                        Box(Modifier.size(36.dp).background(if (more) c.primaryContainer else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.quick_add_more), tint = if (more) c.primary else c.onSurfaceVariant)
+                        }
                     }
                     IconButton(
-                        onClick = { add(open = false) },
+                        onClick = { add() },
                         enabled = ready,
                         modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ready) c.primary else c.surfaceContainerHigh),
                     ) { Icon(painterResource(R.drawable.ic_arrow_up), stringResource(R.string.quick_add_add), tint = if (ready) c.onPrimary else c.onSurfaceVariant) }
@@ -275,13 +340,13 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, onOpenTask: 
     }
     when (dialog) {
         "date" -> DateDialog(
-            start = parsed.date?.toEpochDay(),
+            start = (parsed.date ?: heldDay)?.toEpochDay(),
             onDismiss = { dialog = null },
-            onClear = { setLine(QuickAddParser.withoutDate(text, datePlace())); dialog = null },
+            onClear = { if (heldDay != null) changeHeld(null); setLine(QuickAddParser.withoutDate(text, datePlace())); dialog = null },
             onPick = { d -> pickedDay = d; dialog = "time" },
         )
         "time" -> TimeDialog(
-            start = parsed.time?.let { it.hour * 60 + it.minute },
+            start = (if (parsed.date != null) parsed.time else heldTime)?.let { it.hour * 60 + it.minute },
             use24h = use24h,
             onAllDay = { picked(pickedDay ?: today.toEpochDay(), null) },
             onPick = { m -> picked(pickedDay ?: today.toEpochDay(), m) },

@@ -89,6 +89,6 @@ To release, publish a release on GitHub with a tag like `v0.2`, higher than the 
 
 Ideas only, no code or artwork copied:
 
-- [Agendula](https://codeberg.org/jlmakiola/agendula) (MIT)
+- [Agendula](https://codeberg.org/jlmakiola/agendula) (GPL-3.0)
 - [Tasks.org](https://github.com/tasks/tasks) (GPL-3.0)
 - [Nextcloud Notes Android](https://github.com/nextcloud/notes-android) (GPL-3.0)

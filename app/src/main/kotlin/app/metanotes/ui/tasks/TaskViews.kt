@@ -62,7 +62,8 @@ enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
 data class DateSection(val group: DateGroup, val items: List<TaskItem>)
 
 /** By date's filter chips (choice 24): high priority, and tags (all chosen ones must be on the task). */
-data class DateFilter(val highOnly: Boolean = false, val tags: Set<String> = emptySet())
+/** By date's chips: [lists] empty means every list. */
+data class DateFilter(val highOnly: Boolean = false, val tags: Set<String> = emptySet(), val lists: Set<Long> = emptySet())
 
 /** Builds the two views of the Tasks home from the rows (pure, so tested on the PC). */
 object TaskViews {
@@ -210,6 +211,7 @@ object TaskViews {
         val tops = (topRows + left.keys).map { it.id }.toSet()
         val t = today.toEpochDay()
         val shown = rows.filter { !it.done && (it.id in tops || it.dueDay != null) }
+            .filter { filter.lists.isEmpty() || it.listId in filter.lists }
             .filter { !filter.highOnly || band(it.priority) == Band.HIGH }
             .filter { r -> filter.tags.all { tag -> tagsOf(r).any { it.equals(tag, ignoreCase = true) } } }
         fun group(r: TaskRow): DateGroup {

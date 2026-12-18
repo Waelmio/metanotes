@@ -160,6 +160,14 @@ class TaskViewsTest {
 
     private fun list(id: Long, name: String) = app.metanotes.data.db.TaskListEntity(id = id, accountId = 1, name = name)
 
+    @Test fun byDateShowsOnlyThePickedLists() {
+        val rows = listOf(row("Slides", list = 2, due = t), row("Pads", list = 1, due = t), row("Bike", list = 1), row("Mail", list = 3, due = t + 1))
+        val shown = { f: DateFilter -> TaskViews.byDate(rows, today, now, f).flatMap { it.items }.map { it.row.summary }.sorted() }
+        assertEquals(listOf("Bike", "Mail", "Pads", "Slides"), shown(DateFilter()))
+        assertEquals(listOf("Bike", "Pads"), shown(DateFilter(lists = setOf(1))))
+        assertEquals(listOf("Mail", "Slides"), shown(DateFilter(lists = setOf(2, 3))))
+    }
+
     @Test fun onlyThePickedLists() {
         val rows = listOf(row("A", list = 1), row("B", list = 2), row("Done", list = 2, done = true), row("Done too", list = 1, done = true))
         val h = TaskViews.homeView(rows, listOf(list(1, "Home"), list(2, "Work"), list(3, "Empty")))

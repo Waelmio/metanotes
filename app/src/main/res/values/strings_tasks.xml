@@ -375,6 +375,10 @@
 
     <!-- My order (Phase 4) -->
     <string name="collapse_all">Collapse all lists</string>
+    <!-- Read by screen readers as "double-tap to …" on a list's name. -->
+    <string name="open_list_page">open the list\'s page</string>
+    <string name="collapse_list">Collapse %1$s</string>
+    <string name="expand_list">Expand %1$s</string>
     <string name="expand_all">Expand all lists</string>
     <string name="order_due">Order by due date</string>
     <string name="order_mine">My order</string>

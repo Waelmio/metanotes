@@ -191,6 +191,18 @@ class TasksViewModel @Inject constructor(
         }
     }
 
+    /** The "All" tile: every list, the other chips as they were. */
+    fun openAll() = filter.update { it.copy(lists = emptySet()) }
+
+    /** A list's name: its own page, with no other chip on. */
+    fun openList(id: Long) {
+        filter.value = DateFilter(lists = setOf(id))
+    }
+
+    fun pickDateList(id: Long) = filter.update { f -> f.copy(lists = if (id in f.lists) f.lists - id else f.lists + id) }
+
+    fun allDateLists() = openAll()
+
     fun toggleHigh() = filter.value.let { filter.value = it.copy(highOnly = !it.highOnly) }
 
     fun toggleTag(tag: String) = filter.value.let { f ->

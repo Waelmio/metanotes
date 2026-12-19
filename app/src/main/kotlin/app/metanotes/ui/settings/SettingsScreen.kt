@@ -549,7 +549,7 @@ private fun Choice(label: String, selected: Boolean, enabled: Boolean, help: Str
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         // [help]: a short line under the choice, saying what it does.
         if (help == null) Text(label, modifier = Modifier.padding(start = 8.dp))
-        else Column(Modifier.padding(start = 8.dp, top = 12.dp)) {
+        else Column(Modifier.padding(start = 8.dp, top = 2.dp)) {
             Text(label)
             Text(help, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }

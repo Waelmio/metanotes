@@ -65,6 +65,8 @@ import app.metanotes.editor.ui.EditorSettings
 import app.metanotes.editor.ui.EditorTools
 import app.metanotes.editor.ui.MarkdownEditor
 import app.metanotes.ui.common.FolderPickerDialog
+import app.metanotes.ui.common.MenuAction
+import app.metanotes.ui.common.MenuIcon
 import app.metanotes.ui.common.folderLabel
 import app.metanotes.ui.theme.LocalExtraColors
 
@@ -168,7 +170,8 @@ fun NoteEditorScreen(
                         val fullText = editor?.fullText == true
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.full_text_mode)) },
-                            leadingIcon = { Checkbox(checked = fullText, onCheckedChange = null) },
+                            leadingIcon = { MenuIcon(R.drawable.ic_symbols) },
+                            trailingIcon = { Checkbox(checked = fullText, onCheckedChange = null) },
                             modifier = Modifier.semantics {
                                 role = Role.Checkbox
                                 toggleableState = ToggleableState(fullText)
@@ -178,13 +181,10 @@ fun NoteEditorScreen(
                                 editor?.toggleFullText()
                             },
                         )
-                        if (note?.readOnly != true) DropdownMenuItem(
-                            text = { Text(stringResource(R.string.delete_note)) },
-                            onClick = {
-                                menu = false
-                                vm.delete(onBack)
-                            },
-                        )
+                        if (note?.readOnly != true) MenuAction(R.drawable.ic_delete, stringResource(R.string.delete_note), danger = true) {
+                            menu = false
+                            vm.delete(onBack)
+                        }
                     }
                 }
             }

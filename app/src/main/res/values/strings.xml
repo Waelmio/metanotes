@@ -27,6 +27,7 @@
     <string name="folders_help">Long-press a folder to rename or delete it.</string>
     <string name="folders_help_server">Long-press a folder to rename or delete it. Folders are the note categories on your Nextcloud.</string>
     <string name="move_to_folder">Move to folder</string>
+    <string name="delete_folder">Delete folder…</string>
     <string name="delete_folder_title">Delete folder “%1$s”?</string>
     <string name="delete_folder_empty">The folder and its sub-folders are removed.</string>
     <plurals name="delete_folder_notes">
@@ -55,7 +56,8 @@
     <string name="unfavourite">Remove from favourites</string>
     <string name="more">More options</string>
     <string name="full_text_mode">Full text mode</string>
-    <string name="delete_note">Delete</string>
+    <string name="delete_note">Delete note</string>
+    <string name="show_options">Show options</string>
     <string name="note_missing">This note no longer exists.</string>
     <string name="setup_title">Your notes, on your own Nextcloud</string>
     <string name="setup_text">Works offline. Syncs with the Nextcloud Notes app.</string>

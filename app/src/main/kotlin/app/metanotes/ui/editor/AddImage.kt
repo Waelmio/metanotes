@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -31,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.ui.common.SheetAction
 import java.io.File
 import java.util.UUID
 
@@ -100,12 +98,12 @@ internal fun AddImage(vm: EditorViewModel, open: Boolean, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             Text(stringResource(R.string.add_image), fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
-            SheetRow(R.drawable.ic_camera, stringResource(R.string.take_photo)) {
+            SheetAction(R.drawable.ic_camera, stringResource(R.string.take_photo)) {
                 onClose()
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
                 else permission.launch(Manifest.permission.CAMERA)
             }
-            SheetRow(R.drawable.ic_gallery, stringResource(R.string.choose_from_gallery)) {
+            SheetAction(R.drawable.ic_gallery, stringResource(R.string.choose_from_gallery)) {
                 onClose()
                 gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
@@ -135,14 +133,3 @@ internal fun AddImage(vm: EditorViewModel, open: Boolean, onClose: () -> Unit) {
     }
 }
 
-@Composable
-private fun SheetRow(icon: Int, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().height(56.dp).clickable(onClick = onClick).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Icon(painterResource(icon), null)
-        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-    }
-}

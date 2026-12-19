@@ -38,7 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.metanotes.R
+import app.metanotes.ui.common.ActionSheet
 import app.metanotes.ui.common.FolderNameDialog
+import app.metanotes.ui.common.SheetAction
 
 /** The folders drawer, as in the mockup: fixed views, the folder tree, New folder, Settings. */
 @Composable
@@ -125,17 +127,10 @@ fun FoldersDrawer(
         FolderNameDialog(stringResource(R.string.new_folder), "", onDone = { onCreate(it); creating = false }, onDismiss = { creating = false })
     }
     actionsFor?.let { f ->
-        AlertDialog(
-            onDismissRequest = { actionsFor = null },
-            title = { Text(f.substringAfterLast('/')) },
-            text = null,
-            confirmButton = {
-                TextButton(onClick = { renaming = f; actionsFor = null }) { Text(stringResource(R.string.rename)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = f; actionsFor = null }) { Text(stringResource(R.string.delete)) }
-            },
-        )
+        ActionSheet(f.substringAfterLast('/'), onDismiss = { actionsFor = null }) {
+            SheetAction(R.drawable.ic_edit, stringResource(R.string.rename)) { renaming = f; actionsFor = null }
+            SheetAction(R.drawable.ic_delete, stringResource(R.string.delete_folder), danger = true) { deleting = f; actionsFor = null }
+        }
     }
     renaming?.let { f ->
         FolderNameDialog(stringResource(R.string.rename_folder), f, onDone = { onRename(f, it); renaming = null }, onDismiss = { renaming = null })
@@ -188,7 +183,7 @@ private fun DrawerRow(
             .height(if (accent) 48.dp else 46.dp)
             .clip(RoundedCornerShape(23.dp))
             .background(if (selected) c.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = stringResource(R.string.show_options))
             .padding(start = (16 + depth * 28).dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.ui.common.MenuAction
 import app.metanotes.data.ListChange
 import app.metanotes.data.db.TaskListEntity
 import kotlinx.coroutines.flow.first
@@ -360,11 +361,7 @@ private fun ListRow(
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.list_options, l.name)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (own) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.rename)) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(20.dp)) },
-                            onClick = { menu = false; onRename() },
-                        )
+                        MenuAction(R.drawable.ic_edit, stringResource(R.string.rename)) { menu = false; onRename() }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.change_colour)) },
                             leadingIcon = { Box(Modifier.size(18.dp).background(listColor(l), CircleShape)) },
@@ -372,19 +369,11 @@ private fun ListRow(
                         )
                     }
                     if (l.writable && !isDefault) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.make_default_list)) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_star), null, Modifier.size(20.dp)) },
-                            onClick = { menu = false; onDefault() },
-                        )
+                        MenuAction(R.drawable.ic_star, stringResource(R.string.make_default_list)) { menu = false; onDefault() }
                     }
                     if (own) {
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.delete_list), color = c.error) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(20.dp), tint = c.error) },
-                            onClick = { menu = false; onDelete() },
-                        )
+                        MenuAction(R.drawable.ic_delete, stringResource(R.string.delete_list), danger = true) { menu = false; onDelete() }
                     } else {
                         Text(
                             stringResource(R.string.shared_list_note, l.sharedBy ?: ""),

@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.metanotes.R
+import app.metanotes.ui.common.MenuAction
+import app.metanotes.ui.common.MenuIcon
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.navigation.ScreenMotion
@@ -249,21 +251,25 @@ private fun Header(
         Box {
             IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.task_options)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((o, label) in listOf(TaskOrder.DUE to R.string.order_due, TaskOrder.MINE to R.string.order_mine)) {
+                for ((o, icon, label) in listOf(
+                    Triple(TaskOrder.DUE, R.drawable.ic_calendar, R.string.order_due),
+                    Triple(TaskOrder.MINE, R.drawable.ic_drag, R.string.order_mine),
+                )) {
                     DropdownMenuItem(
                         text = { Text(stringResource(label), fontWeight = if (o == order) FontWeight.Bold else null) },
+                        leadingIcon = { MenuIcon(icon) },
                         trailingIcon = { if (o == order) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = c.primary) },
                         onClick = { menu = false; onOrder(o) },
                         modifier = Modifier.semantics { selected = o == order },
                     )
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                DropdownMenuItem(text = { Text(stringResource(R.string.collapse_all)) }, enabled = onCollapse != null, onClick = { menu = false; onCollapse?.invoke() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.expand_all)) }, enabled = onExpand != null, onClick = { menu = false; onExpand?.invoke() })
+                MenuAction(R.drawable.ic_collapse_all, stringResource(R.string.collapse_all), enabled = onCollapse != null) { menu = false; onCollapse?.invoke() }
+                MenuAction(R.drawable.ic_expand_all, stringResource(R.string.expand_all), enabled = onExpand != null) { menu = false; onExpand?.invoke() }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                DropdownMenuItem(text = { Text(stringResource(R.string.manage_lists)) }, onClick = { menu = false; onManageLists() })
-                if (onSyncNow != null) DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, onClick = { menu = false; onSyncNow() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = { menu = false; onSettings() })
+                MenuAction(R.drawable.ic_list, stringResource(R.string.manage_lists)) { menu = false; onManageLists() }
+                if (onSyncNow != null) MenuAction(R.drawable.ic_sync, stringResource(R.string.sync_now)) { menu = false; onSyncNow() }
+                MenuAction(R.drawable.ic_settings, stringResource(R.string.settings)) { menu = false; onSettings() }
             }
         }
     }

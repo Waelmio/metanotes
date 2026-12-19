@@ -198,13 +198,14 @@ class DatePageTest {
         sees("January 2027")
         tap("Saturday 2 January 2027, 1 open task")
         sees("24 Dec–2 Jan")
-        sees("Milk")
-        sees("Party")
         assertEquals(DayRange(dec(24), LocalDate.of(2027, 1, 2)), view.picked)
 
         // The strip comes back where the picked days are.
         tap("Show the week")
         assertTrue(sees("Thursday 24 December, 1 open task").isChecked)
+        // Looked for only now: on a small phone (GitHub's is 320 x 640) the month leaves no room for both.
+        sees("Milk")
+        sees("Party")
         // Another tab and back keeps them; the tab once more is the way back to the week.
         tap("Today, 3 open tasks")
         seesNot("Milk")

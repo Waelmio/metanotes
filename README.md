@@ -36,7 +36,7 @@ Start-Process "$sdk\emulator\emulator" "-avd NAME"
 
 # Build and install, then open the app
 .\gradlew :app:installDebug
-& "$sdk\platform-tools\adb" shell am start -n app.metanotes.test/app.metanotes.MainActivity
+& "$sdk\platform-tools\adb" shell am start -n app.metanotes.test/app.metanotes.AppActivity
 ```
 
 **Linux**
@@ -51,7 +51,7 @@ $ANDROID_HOME/emulator/emulator -avd NAME &
 
 # Build and install, then open the app
 ./gradlew :app:installDebug
-$ANDROID_HOME/platform-tools/adb shell am start -n app.metanotes.test/app.metanotes.MainActivity
+$ANDROID_HOME/platform-tools/adb shell am start -n app.metanotes.test/app.metanotes.AppActivity
 ```
 
 ## Signing key (releases only)

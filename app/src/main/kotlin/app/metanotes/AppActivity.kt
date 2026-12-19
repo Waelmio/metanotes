@@ -21,7 +21,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class AppActivity : ComponentActivity() {
     @Inject lateinit var settings: AppSettings
 
     /** A task to open, from a reminder notification (tapped, or its Later…). */

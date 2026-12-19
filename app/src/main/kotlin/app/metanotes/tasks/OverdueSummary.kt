@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import app.metanotes.MainActivity
+import app.metanotes.AppActivity
 import app.metanotes.R
 import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
@@ -126,9 +126,9 @@ class OverdueSummary @Inject constructor(
         else context.resources.getQuantityString(R.plurals.overdue_summary_more, names.size - MAX_NAMES, names.take(MAX_NAMES).joinToString(", "), names.size - MAX_NAMES)
         val open = PendingIntent.getActivity(
             context, 0,
-            Intent(context, MainActivity::class.java).setAction(OPEN_TASKS)
+            Intent(context, AppActivity::class.java).setAction(OPEN_TASKS)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_OPEN_TASKS_TAB, true),
+                .putExtra(AppActivity.EXTRA_OPEN_TASKS_TAB, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val swipe = PendingIntent.getBroadcast(
@@ -137,7 +137,7 @@ class OverdueSummary @Inject constructor(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_tasks)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.resources.getQuantityString(R.plurals.overdue_summary_title, count, count))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

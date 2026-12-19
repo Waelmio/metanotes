@@ -9,7 +9,7 @@ import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import app.metanotes.MainActivity
+import app.metanotes.AppActivity
 import app.metanotes.R
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.db.REMINDING_SNOOZE
@@ -64,7 +64,7 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
         }.joinToString(" · ")
         val id = notificationId(task.id)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_tasks)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(task.summary.ifBlank { context.getString(R.string.untitled) })
             .setContentText(details.ifEmpty { null })
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -74,10 +74,10 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
             .setDeleteIntent(action(task.id, ReminderActionReceiver.SWIPED))
             .addExtras(android.os.Bundle().apply { putLong(EXTRA_TASK, task.id); putBoolean(EXTRA_DONE_ASKS, doneAsks); putLong(EXTRA_RANG_FOR, rangFor) })
             .setSilent(quiet)
-            .setContentIntent(activity(task.id, MainActivity.EXTRA_OPEN_TASK, 0))
-            .addAction(0, context.getString(R.string.reminder_done), if (doneAsks) activity(task.id, MainActivity.EXTRA_DONE_TASK, 2) else action(task.id, ReminderActionReceiver.DONE))
+            .setContentIntent(activity(task.id, AppActivity.EXTRA_OPEN_TASK, 0))
+            .addAction(0, context.getString(R.string.reminder_done), if (doneAsks) activity(task.id, AppActivity.EXTRA_DONE_TASK, 2) else action(task.id, ReminderActionReceiver.DONE))
             .addAction(0, context.getString(R.string.reminder_snooze), action(task.id, ReminderActionReceiver.SNOOZE))
-            .addAction(0, context.getString(R.string.reminder_later), activity(task.id, MainActivity.EXTRA_LATER_TASK, 1))
+            .addAction(0, context.getString(R.string.reminder_later), activity(task.id, AppActivity.EXTRA_LATER_TASK, 1))
             .build()
         try {
             leaving.remove(task.id)
@@ -124,7 +124,7 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
     private fun notificationId(taskId: Long): Int = (taskId xor (taskId ushr 32)).toInt()
 
     private fun activity(taskId: Long, extra: String, kind: Int): PendingIntent {
-        val i = Intent(context, MainActivity::class.java)
+        val i = Intent(context, AppActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(extra, taskId)
         return PendingIntent.getActivity(context, requestCode(taskId, kind), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

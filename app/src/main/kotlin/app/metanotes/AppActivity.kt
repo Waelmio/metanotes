@@ -1,6 +1,8 @@
 package app.metanotes
 
+import android.app.ActivityManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -8,7 +10,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,12 +20,13 @@ import app.metanotes.data.AppSettings
 import app.metanotes.data.ThemeChoice
 import app.metanotes.navigation.AppNavigation
 import app.metanotes.navigation.OpenTask
+import app.metanotes.ui.common.LocalAppIcon
 import app.metanotes.ui.theme.MetanotesTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class AppActivity : ComponentActivity() {
     @Inject lateinit var settings: AppSettings
 
     /** A task to open, from a reminder notification (tapped, or its Later…). */
@@ -37,6 +42,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Null until the settings are read (a few milliseconds): the phone's own setting meanwhile.
             val theme by settings.theme.collectAsStateWithLifecycle(initialValue = null)
+            val icon by settings.appIcon.collectAsStateWithLifecycle(initialValue = null)
             val wallpaper by settings.wallpaperColours.collectAsStateWithLifecycle(initialValue = false)
             val dark = when (theme) {
                 ThemeChoice.LIGHT -> false
@@ -51,11 +57,19 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
+            // The next launch screen shows the logo in this icon's colour (Android remembers it).
+            if (Build.VERSION.SDK_INT >= 31) LaunchedEffect(icon) { icon?.let { splashScreen.setSplashScreenTheme(it.launchTheme) } }
+            // The recent apps show it too, not the app's first one.
+            if (Build.VERSION.SDK_INT >= 33) LaunchedEffect(icon) {
+                icon?.let { setTaskDescription(ActivityManager.TaskDescription.Builder().setIcon(it.launcher).build()) }
+            }
             MetanotesTheme(darkTheme = dark, dynamicColor = wallpaper) {
-                AppNavigation(
-                    openTask = openTask.value, onTaskOpened = { openTask.value = null },
-                    openTasksTab = openTasksTab.value, onTasksTabOpened = { openTasksTab.value = false },
-                )
+                CompositionLocalProvider(LocalAppIcon provides icon) {
+                    AppNavigation(
+                        openTask = openTask.value, onTaskOpened = { openTask.value = null },
+                        openTasksTab = openTasksTab.value, onTasksTabOpened = { openTasksTab.value = false },
+                    )
+                }
             }
         }
     }

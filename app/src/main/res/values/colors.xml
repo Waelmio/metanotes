@@ -2,4 +2,10 @@
 <resources>
     <color name="window_background">#FFFFFF</color>
     <color name="accent">#2F5BEA</color>
+    <!-- Each app icon's colour, for its notifications (from Android 16 on, the phone may show the app's purple icon there instead). Android makes them lighter or darker where needed to read well. -->
+    <color name="icon_purple">#8A29E7</color>
+    <color name="icon_pink">#F01F76</color>
+    <color name="icon_teal">#029585</color>
+    <color name="icon_green">#029868</color>
+    <color name="icon_yellow">#B88A00</color>
 </resources>

@@ -136,7 +136,7 @@ class ReminderScheduler @Inject constructor(
         val subs = tasks.subtasks(t.listId, t.uid)
         notifier.show(
             t, db.taskLists().get(t.listId)?.name, subs.count { !it.done }, subs.size, zone.zone(),
-            doneAsks = repo.openSubtasksWhenTicked(t.id) > 0, quiet = quiet, comesBack = keep, rangFor = rangFor,
+            doneAsks = repo.openSubtasksWhenTicked(t.id) > 0, quiet = quiet, comesBack = keep, rangFor = rangFor, icon = settings.appIcon.first(),
         )
     }
 

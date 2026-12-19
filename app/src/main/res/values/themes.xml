@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Only the window behind Compose: background while starting, and the accent of text handles before Android 10. -->
     <style name="Theme.Metanotes" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:colorAccent">@color/accent</item>
+        <!-- The launch screen of Android 12+: the logo as a rounded square. -->
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_logo_purple</item>
+    </style>
+    <!-- The launch screen for the other icons of Settings → App icon. -->
+    <style name="Theme.Metanotes.Pink">
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_logo_pink</item>
+    </style>
+    <style name="Theme.Metanotes.Teal">
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_logo_teal</item>
+    </style>
+    <style name="Theme.Metanotes.Green">
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_logo_green</item>
+    </style>
+    <style name="Theme.Metanotes.Yellow">
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_logo_yellow</item>
     </style>
 </resources>

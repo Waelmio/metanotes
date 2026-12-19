@@ -104,6 +104,15 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { it[wallpaperKey] = value }
     }
 
+    private val appIconKey = stringPreferencesKey("app_icon")
+
+    /** Settings → App icon. The phone's own side of it: [AppIcons]. */
+    val appIcon: Flow<AppIcon> = store.data.map { p -> p.enumOf(appIconKey, AppIcon.PURPLE) }
+
+    suspend fun setAppIcon(value: AppIcon) {
+        store.edit { it[appIconKey] = value.name }
+    }
+
     private val shrinkKey = booleanPreferencesKey("shrink_pictures")
 
     /** "Make smaller before upload" in the Add image sheet: remembered, on until turned off. */

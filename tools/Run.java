@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  */
 public class Run {
     static final String APP = "app.metanotes.test";
-    static final String ACTIVITY = "app.metanotes.MainActivity";
+    static final String ACTIVITY = "app.metanotes.AppActivity";
     static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
     static final Path HOME = Path.of(System.getProperty("user.home"));
     static final Path JAVA = Path.of(System.getProperty("java.home"));

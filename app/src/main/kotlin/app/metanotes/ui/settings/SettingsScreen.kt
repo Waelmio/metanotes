@@ -9,6 +9,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.metanotes.account.ServerSettingsOutcome
+import app.metanotes.data.AppIcon
+import app.metanotes.data.AppIcons
 import app.metanotes.data.AppSettings
 import app.metanotes.data.HomeLayout
 import app.metanotes.data.MarkdownSymbols
@@ -64,6 +66,8 @@ import app.metanotes.account.AccountSetup
 import app.metanotes.account.RevokeOutcome
 import app.metanotes.sync.SyncFailure
 import app.metanotes.sync.toFailure
+import app.metanotes.ui.common.AppLogo
+import app.metanotes.ui.common.LocalAppIcon
 import app.metanotes.ui.common.failureText
 import app.metanotes.ui.login.hostOf
 import app.metanotes.data.NotesRepository
@@ -111,6 +115,7 @@ class SettingsViewModel @Inject constructor(
     private val notesSync: NotesSync,
     private val scheduler: SyncScheduler,
     private val settings: AppSettings,
+    private val appIcons: AppIcons,
     wifi: WifiRule,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -146,6 +151,11 @@ class SettingsViewModel @Inject constructor(
     fun setSymbols(v: MarkdownSymbols) = viewModelScope.launch { settings.setMarkdownSymbols(v) }
     fun setTheme(v: ThemeChoice) = viewModelScope.launch { settings.setTheme(v) }
     fun setWallpaper(v: Boolean) = viewModelScope.launch { settings.setWallpaperColours(v) }
+
+    /** In the app's scope: Android may close the screens while the icon changes. */
+    fun setAppIcon(v: AppIcon) {
+        appScope.launch { appIcons.choose(v) }
+    }
 
     var folderChange by mutableStateOf<FolderChangeState?>(null)
 
@@ -319,13 +329,22 @@ fun SettingsScreen(
                     Switch(checked = wallpaper, onCheckedChange = null)
                 }
             }
+            val icon = LocalAppIcon.current
+            SettingRow(onClick = { dialog = "icon" }) {
+                Label(stringResource(R.string.app_icon), icon?.let { stringResource(it.label) }.orEmpty(), Modifier.weight(1f))
+                AppLogo(34.dp)
+            }
 
             Group(stringResource(R.string.settings_about))
             val context = LocalContext.current
             val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
+            SettingRow {
+                AppLogo(44.dp)
+                Label(stringResource(R.string.app_name), stringResource(R.string.settings_version, version), Modifier.padding(start = 14.dp).weight(1f))
+            }
             SettingRow(onClick = onOpenLicences) {
                 Label(stringResource(R.string.settings_licences), null, Modifier.weight(1f))
-                Value("v$version")
+                Icon(painterResource(R.drawable.ic_chevron_right), null, tint = c.onSurfaceVariant)
             }
         }
     }
@@ -350,6 +369,7 @@ fun SettingsScreen(
             ThemeChoice.entries.indexOf(theme),
             onDismiss = { dialog = null },
         ) { vm.setTheme(ThemeChoice.entries[it]) }
+        "icon" -> AppIconSheet(LocalAppIcon.current, onChoose = vm::setAppIcon) { dialog = null }
         "folder" -> account?.let { ServerFolderDialog(it, vm) { dialog = null } }
     }
     vm.logout?.let { state -> LogoutDialog(state, account, waiting, vm) }

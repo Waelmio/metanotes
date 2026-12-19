@@ -16,6 +16,7 @@ import app.metanotes.data.db.TaskRow
 import app.metanotes.data.db.TaskSearchRow
 import app.metanotes.data.db.TaskState
 import app.metanotes.data.db.WaitingTask
+import app.metanotes.tasks.SubtaskTyping
 import app.metanotes.tasks.TaskFields
 import app.metanotes.tasks.with
 import java.time.Instant
@@ -25,6 +26,7 @@ import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -106,9 +108,11 @@ class TasksRepository @Inject constructor(
         priority: Int = 0,
         parentUid: String? = null,
         repeat: Repeats.Rule? = null,
+        /** Its UID, when the caller has to know it before the task is there; otherwise a new one. */
+        uid: String? = null,
     ): Long? {
         val defaults = defaultReminders.now()
-        val id = db.withTransaction { insideAdd(listId, title, due, tags, priority, parentUid, repeat, defaults) }
+        val id = db.withTransaction { insideAdd(listId, title, due, tags, priority, parentUid, repeat, defaults, uid) }
         if (id != null) changed(listId)
         return id
     }
@@ -135,11 +139,12 @@ class TasksRepository @Inject constructor(
 
     private suspend fun insideAdd(
         listId: Long, title: String, due: TaskTime?, tags: List<String>, priority: Int, parentUid: String?, repeat: Repeats.Rule?, defaults: DefaultReminders,
+        uid: String? = null,
     ): Long? {
         val list = lists.get(listId) ?: return null
         if (!list.writable) return null
         val now = clock.now()
-        var ics = ICalEdit.newTask(title.trim(), Instant.ofEpochMilli(now), UUID.randomUUID().toString())
+        var ics = ICalEdit.newTask(title.trim(), Instant.ofEpochMilli(now), uid ?: UUID.randomUUID().toString())
         if (due != null) ics = ICalEdit.due(ics, due)
         if (repeat != null) ics = Repeats.set(ics, repeat, Instant.ofEpochMilli(now).atZone(zone.zone()).toLocalDate(), zone.zone())
         if (tags.isNotEmpty()) ics = ICalEdit.categories(ics, tags)
@@ -334,6 +339,45 @@ class TasksRepository @Inject constructor(
         val now = clock.now()
         for (x in all) tasks.update(x.copy(state = TaskState.DELETED, modified = now))
         all.map { it.id }
+    }
+
+    /**
+     * A subtask typed into "Add a subtask" and emptied again: it goes as if it had never been written, without an
+     * Undo. Not on the server yet: it is simply gone; already sent: the next sync deletes it there.
+     */
+    suspend fun dropTyped(id: Long) {
+        val sent = db.withTransaction {
+            val t = tasks.get(id) ?: return@withTransaction null
+            if (lists.get(t.listId)?.writable != true) return@withTransaction null
+            if (t.href == null) {
+                tasks.delete(id)
+                false
+            } else {
+                if (t.state != TaskState.DELETED) tasks.update(t.copy(state = TaskState.DELETED, modified = clock.now()))
+                true
+            }
+        }
+        if (sent == true) syncRequests.changed()
+    }
+
+    /**
+     * The line that adds subtasks under the task [parentUid] of [listId] (see [SubtaskTyping]): each subtask is a
+     * task here at its first letter, renamed as the line changes, and dropped again when the line is emptied.
+     */
+    fun typedSubtasks(scope: CoroutineScope, listId: Long, parentUid: String): SubtaskTyping<String> {
+        val ids = HashMap<String, Long>()
+        return SubtaskTyping(scope, object : SubtaskTyping.Ops<String> {
+            override fun key() = UUID.randomUUID().toString()
+            override suspend fun add(key: String, title: String) {
+                add(listId, title, parentUid = parentUid, uid = key)?.let { ids[key] = it }
+            }
+            override suspend fun rename(key: String, title: String) {
+                ids[key]?.let { id -> edit(id) { ICalEdit.summary(it, title) } }
+            }
+            override suspend fun remove(key: String) {
+                ids.remove(key)?.let { dropTyped(it) }
+            }
+        })
     }
 
     /** What a move of this task takes along: its subtasks at any depth, not deleted. */

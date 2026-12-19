@@ -85,6 +85,7 @@ import app.metanotes.R
 import app.metanotes.data.TaskOrder
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.navigation.ScreenMotion
+import app.metanotes.tasks.SubtaskTyping
 import app.metanotes.ui.common.FillAndScroll
 import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
@@ -170,7 +171,10 @@ fun TasksHomeScreen(
             transitionSpec = { if (targetState == TasksPage.MAIN) ScreenMotion.back(this) else ScreenMotion.forward(this) },
             label = "tasks page",
         ) { p ->
-            val rows = RowActions(ui, vm, onOpenTask, adding) { adding = it }
+            // The line being typed in, and the subtask it writes.
+            val typer = adding?.let { id -> ui.rows.firstOrNull { it.id == id } }?.let { vm.typing(it) }
+            val typed = typer?.key?.collectAsStateWithLifecycle()?.value
+            val rows = RowActions(ui, vm, onOpenTask, adding, typer, adding?.let { TreeTyping(it, typed) }) { adding = it }
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (p == TasksPage.MAIN) {
                     val ids = ui.lists.map { it.id }.toSet().let { all -> (all intersect picked).ifEmpty { all } }
@@ -278,6 +282,8 @@ private class RowActions(
     val vm: TasksViewModel,
     val onOpenTask: (Long) -> Unit,
     val adding: Long?,
+    val typer: SubtaskTyping<String>?,
+    val typing: TreeTyping?,
     val setAdding: (Long?) -> Unit,
 ) {
     val lists = ui.lists.associateBy { it.id }
@@ -342,11 +348,14 @@ private fun TreeRow(
         val item = slot.item
         if (item != null) {
             TaskRowIn(a, look, item, back, modifier, swipe = swipe, moves = moves)
+        } else if (slot.fresh) {
+            // Under the line being typed in: a tap leaves that subtask in the list and goes on with the next.
+            AddSubtask(typing = false, typer = null, onStart = { a.typer?.next() }, onStop = {})
         } else if (slot.addTo != null) {
             AddSubtask(
                 typing = a.adding == slot.root,
+                typer = a.typer,
                 onStart = { a.setAdding(slot.root) },
-                onAdd = { a.vm.addSubtask(slot.addTo, it) },
                 onStop = { a.setAdding(null) },
             )
         }
@@ -400,9 +409,9 @@ private fun MainList(
                     }
                     continue
                 }
-                val slots = TaskViews.slots(open) { l.writable && !drag.movingTask }
+                val slots = TaskViews.slots(open, a.typing) { l.writable && !drag.movingTask }
                 val movable = mine && l.writable
-                itemsIndexed(slots, key = { _, x -> x.item?.row?.id ?: "add-${x.root}" }, contentType = { _, x -> if (x.item == null) "add" else "task" }) { i, slot ->
+                itemsIndexed(slots, key = { _, x -> x.item?.row?.id ?: "${if (x.fresh) "next" else "add"}-${x.root}" }, contentType = { _, x -> if (x.item == null) "add" else "task" }) { i, slot ->
                     val item = slot.item
                     val stripe = listStripe(l, c.surfaceContainerLow)
                     if (item == null) {
@@ -673,8 +682,8 @@ private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowAct
             for (s in sections) {
                 if (page != TasksPage.OVERDUE) item(key = "h-${s.group}") { DateHeading(s, ui, look.words) }
                 items(
-                    TaskViews.slots(s.items) { a.lists[it.listId]?.writable != false },
-                    key = { if (it.inTree) "${it.root}-${it.item?.row?.id ?: "add"}" else it.root },
+                    TaskViews.slots(s.items, a.typing) { a.lists[it.listId]?.writable != false },
+                    key = { if (it.inTree) "${it.root}-${it.item?.row?.id ?: if (it.fresh) "next" else "add"}" else it.root },
                     contentType = { if (it.inTree) "tree" else "task" },
                 ) { slot ->
                     Box(Modifier.animateItem()) {

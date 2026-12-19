@@ -9,6 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -59,8 +63,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -77,9 +83,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import app.metanotes.tasks.SubtaskTyping
 import app.metanotes.R
 import app.metanotes.data.PriorityLook
 import app.metanotes.data.db.TaskListEntity
@@ -480,13 +490,15 @@ fun ProgressLine(done: Int, all: Int, height: Dp, modifier: Modifier = Modifier,
 }
 
 /**
- * "Add a subtask": a tap makes it a line to type in, Enter adds it and goes on with the next one. Enter on an empty
- * line, or leaving the line, ends it; what was typed is added.
+ * "Add a subtask": a tap makes it a line to type in. The subtask is there from the first letter ([typer] makes it,
+ * renames it and drops it again when the line is emptied), and a new "Add a subtask" line shows under it. Enter, or
+ * a tap on that new line, leaves the subtask in the list and empties this line for the next one. Enter on an empty
+ * line, or leaving the line, ends it.
  */
 @Composable
-fun AddSubtask(typing: Boolean, onStart: () -> Unit, onAdd: (String) -> Unit, onStop: () -> Unit) {
+fun AddSubtask(typing: Boolean, typer: SubtaskTyping<*>?, onStart: () -> Unit, onStop: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    if (!typing) {
+    if (!typing || typer == null) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onStart).padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -497,37 +509,46 @@ fun AddSubtask(typing: Boolean, onStart: () -> Unit, onAdd: (String) -> Unit, on
         }
         return
     }
-    var text by rememberSaveable { mutableStateOf("") }
+    val text by typer.text.collectAsStateWithLifecycle()
+    val round by typer.round.collectAsStateWithLifecycle()
     var wasIn by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(round) {
+        focus.requestFocus()
+        if (round > 0) keyboard?.show()
+    }
+    // The keyboard comes up after the line took the focus: once it is up, the line is moved into view, with room for
+    // the "Add a subtask" line that comes under it.
+    val bring = remember { BringIntoViewRequester() }
+    var lineSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val keyboardHeight = WindowInsets.ime.getBottom(density)
+    LaunchedEffect(keyboardHeight) {
+        if (keyboardHeight == 0) return@LaunchedEffect
+        delay(80) // each step of the keyboard's slide starts this again: only the last one gets here
+        val below = with(density) { 64.dp.toPx() }
+        bring.bringIntoView(Rect(0f, 0f, lineSize.width.toFloat(), lineSize.height + below))
+    }
     val hint = stringResource(R.string.subtask_title_hint)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).bringIntoViewRequester(bring).onSizeChanged { lineSize = it }.padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
         Box(Modifier.weight(1f).padding(start = 14.dp)) {
             if (text.isEmpty()) Text(hint, fontSize = 15.sp, color = c.onSurfaceVariant)
             BasicTextField(
                 value = text,
-                onValueChange = { text = it },
+                onValueChange = typer::type,
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 15.sp, color = c.onSurface),
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (text.isBlank()) {
-                        onStop()
-                    } else {
-                        onAdd(text)
-                        text = ""
-                    }
-                }),
+                keyboardActions = KeyboardActions(onDone = { if (text.isBlank()) onStop() else typer.next() }),
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint }.focusRequester(focus).onFocusChanged {
                     if (it.isFocused) {
                         wasIn = true
                     } else if (wasIn) {
                         wasIn = false
-                        if (text.isNotBlank()) onAdd(text)
-                        text = ""
+                        typer.finish()
                         onStop()
                     }
                 },

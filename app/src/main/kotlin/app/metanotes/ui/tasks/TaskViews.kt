@@ -62,9 +62,14 @@ data class TaskSlot(
     val rails: Int = 0,
     /** A task at the top with rows on the tree under it: its strip goes on down as the tree's line. */
     val opens: Boolean = false,
+    /** The second line that adds a subtask, under the one being typed in. */
+    val fresh: Boolean = false,
 ) {
     fun rail(k: Int): Boolean = rails and (1 shl k) != 0
 }
+
+/** The line that adds subtasks to [root] is being typed in; [uid]: the subtask it writes, once it has a letter. */
+data class TreeTyping(val root: Long, val uid: String?)
 
 enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
 
@@ -194,18 +199,24 @@ object TaskViews {
     /** How far in a subtask can be drawn: deeper ones stand at the last level. */
     const val TREE_LEVELS = 3
 
-    /** The rows to draw for [items]; [canAdd]: whether a subtask can be added to the task (a list that can be changed). */
-    fun slots(items: List<TaskItem>, canAdd: (TaskRow) -> Boolean): List<TaskSlot> {
+    /**
+     * The rows to draw for [items]; [canAdd]: whether a subtask can be added to the task (a list that can be changed).
+     * While [typing], the subtask being written shows only in its line, and a second line that adds one is under it.
+     */
+    fun slots(items: List<TaskItem>, typing: TreeTyping? = null, canAdd: (TaskRow) -> Boolean): List<TaskSlot> {
         val out = ArrayList<TaskSlot>()
         var i = 0
         while (i < items.size) {
             val top = items[i++]
+            val here = typing?.takeIf { it.root == top.row.id }
             val start = i
             while (i < items.size && items[i].depth > top.depth) i++
-            val add = canAdd(top.row) && i > start
-            out += TaskSlot(top, root = top.row.id, opens = i > start)
-            if (i == start) continue
-            val levels = (start until i).map { (items[it].depth - top.depth).coerceIn(1, TREE_LEVELS) } + listOfNotNull(1.takeIf { add })
+            val subs = (start until i).map { items[it] }.filter { here?.uid == null || it.row.uid != here.uid }
+            val add = canAdd(top.row) && (subs.isNotEmpty() || here != null)
+            val fresh = add && here?.uid != null
+            out += TaskSlot(top, root = top.row.id, opens = subs.isNotEmpty() || add)
+            if (!add && subs.isEmpty()) continue
+            val levels = subs.map { (it.depth - top.depth).coerceIn(1, TREE_LEVELS) } + listOfNotNull(1.takeIf { add }, 1.takeIf { fresh })
             // From the end: whether a row of each level comes later, before one that is less far in ends that level.
             val later = BooleanArray(TREE_LEVELS + 1)
             val tree = arrayOfNulls<TaskSlot>(levels.size)
@@ -214,8 +225,8 @@ object TaskViews {
                 var rails = 0
                 for (k in 0 until l - 1) if (later[k + 1]) rails = rails or (1 shl k)
                 if (later[l]) rails = rails or (1 shl (l - 1))
-                val item = if (j < i - start) items[start + j] else null
-                tree[j] = TaskSlot(item, if (item == null) top.row else null, top.row.id, inTree = true, level = l, last = !later[l], rails = rails)
+                val item = subs.getOrNull(j)
+                tree[j] = TaskSlot(item, if (item == null) top.row else null, top.row.id, inTree = true, level = l, last = !later[l], rails = rails, fresh = j > subs.size)
                 later[l] = true
                 for (m in l + 1..TREE_LEVELS) later[m] = false
             }

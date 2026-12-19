@@ -25,6 +25,7 @@ import app.metanotes.tasks.Drafts
 import app.metanotes.tasks.QuickAddParser
 import app.metanotes.tasks.TaskDraft
 import app.metanotes.tasks.TaskDrafts
+import app.metanotes.tasks.SubtaskTyping
 import app.metanotes.tasks.TaskTicks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -252,8 +253,12 @@ class TasksViewModel @Inject constructor(
         }
     }
 
-    fun addSubtask(parent: TaskRow, title: String) {
-        if (title.isNotBlank()) appScope.launch { repo.add(parent.listId, title.trim(), parentUid = parent.uid) }
+    private var typer: Pair<Long, SubtaskTyping<String>>? = null
+
+    /** The line that adds subtasks under [parent]; one at a time: another one's line is left. */
+    fun typing(parent: TaskRow): SubtaskTyping<String> {
+        typer?.let { (id, t) -> if (id == parent.id) return t else t.finish() }
+        return repo.typedSubtasks(appScope, parent.listId, parent.uid).also { typer = parent.id to it }
     }
 
     /**

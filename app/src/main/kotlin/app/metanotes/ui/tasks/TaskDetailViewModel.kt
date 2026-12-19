@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import app.metanotes.tasks.with
+import app.metanotes.tasks.SubtaskTyping
 import app.metanotes.tasks.TaskFields
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -127,7 +128,11 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     /** The new task goes to another list, or loses a subtask. */
     fun setDraftList(id: Long) = drafts.change { it.copy(listId = id) }
-    fun removeDraftSubtask(index: Int) = drafts.change { it.copy(subtasks = it.subtasks.filterIndexed { i, _ -> i != index }) }
+    fun removeDraftSubtask(index: Int) {
+        // The one being typed is the last; leaving it first keeps the places of the others as shown.
+        typer?.finish()
+        drafts.change { it.copy(subtasks = it.subtasks.filterIndexed { i, _ -> i != index }) }
+    }
 
     /** "Add task" on a new task's page. */
     fun addNew(onDone: () -> Unit) {
@@ -239,14 +244,23 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun setPriority(p: Int) = change { ICalEdit.priority(it, p) }
     fun setTags(tags: List<String>) = change { ICalEdit.categories(it, tags) }
 
-    fun addSubtask(title: String) {
-        val t = ui.value.task ?: return
-        if (title.isBlank()) return
-        if (isNew) {
-            drafts.change { it.copy(subtasks = it.subtasks + title.trim()) }
-            return
+    private var typer: SubtaskTyping<*>? = null
+
+    /** The line that adds subtasks (see [SubtaskTyping]); null until the task is there. */
+    fun typing(): SubtaskTyping<*>? {
+        typer?.let { return it }
+        val made = if (isNew) SubtaskTyping(appScope, DraftSubtasks()) else ui.value.task?.let { repo.typedSubtasks(appScope, it.listId, it.uid) }
+        return made?.also { typer = it }
+    }
+
+    /** A new task's subtasks are names in its draft, kept with it; the one typed is the last, by its place. */
+    private inner class DraftSubtasks : SubtaskTyping.Ops<Int> {
+        override fun key() = drafts.draft.value?.subtasks?.size ?: 0
+        override suspend fun add(key: Int, title: String) = drafts.change { it.copy(subtasks = it.subtasks + title) }
+        override suspend fun rename(key: Int, title: String) = drafts.change { d ->
+            d.copy(subtasks = d.subtasks.mapIndexed { i, s -> if (i == key) title else s })
         }
-        appScope.launch { repo.add(t.listId, title, parentUid = t.uid) }
+        override suspend fun remove(key: Int) = drafts.change { d -> d.copy(subtasks = d.subtasks.filterIndexed { i, _ -> i != key }) }
     }
 
     /** What the Move sheet shows: the task, its subtasks and the lists it can go to. */

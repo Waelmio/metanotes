@@ -244,4 +244,19 @@ class TaskViewsTest {
             TaskViews.slots(open) { true }.map(::text),
         )
     }
+
+    @Test fun theSubtaskBeingTypedShowsInItsLineWithANewLineUnderIt() {
+        val rows = listOf(row("A", due = t), row("A1", parent = "A"), row("New", parent = "A"), row("B", due = t + 1))
+        val open = TaskViews.listView(rows, 1).open
+        val a = open[0].row.id
+        val newUid = open.first { it.row.summary == "New" }.row.uid
+        fun text(s: TaskSlot) = (s.item?.row?.summary ?: if (s.fresh) "+next" else "+add") + if (s.inTree) " ${s.level}${if (s.last) "." else ""}" else ""
+        // Before the first letter: the line alone.
+        assertEquals(listOf("A", "A1 1", "New 1", "+add 1.", "B"), TaskViews.slots(open, TreeTyping(a, null)) { true }.map(::text))
+        // Then the subtask is in the line, and a second line adds the next one.
+        assertEquals(listOf("A", "A1 1", "+add 1", "+next 1.", "B"), TaskViews.slots(open, TreeTyping(a, newUid)) { true }.map(::text))
+        // A task whose only subtask is being typed keeps its line.
+        val single = TaskViews.listView(listOf(row("C", due = t), row("C1", parent = "C")), 1).open
+        assertEquals(listOf("C", "+add 1", "+next 1."), TaskViews.slots(single, TreeTyping(single[0].row.id, single[1].row.uid)) { true }.map(::text))
+    }
 }

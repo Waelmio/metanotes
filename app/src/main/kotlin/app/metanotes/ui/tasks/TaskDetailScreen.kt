@@ -428,7 +428,11 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, adding: Boolean, setAd
             if (all > 0) Text(stringResource(R.string.count_of, done, all), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
         }
         if (all > 0) ProgressLine(done, all, 4.dp, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+        // The subtask being typed shows in its line, not here.
+        val typer = if (writable) vm.typing() else null
+        val typed = typer?.key?.collectAsStateWithLifecycle()?.value
         for (s in ui.subtasks) {
+            if (s.uid == typed) continue
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.Top) {
                 DoneBox(s.done, DueText.late(s.done, s.dueDay, s.dueAt, LocalDate.now(), System.currentTimeMillis()), writable, onToggle = { vm.setSubDone(s.id, !s.done) }, size = 20.dp, faded = s.done)
                 StrikeText(
@@ -438,6 +442,7 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, adding: Boolean, setAd
             }
         }
         ui.draft?.subtasks?.forEachIndexed { i, name ->
+            if (i == typed) return@forEachIndexed
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(20.dp).border(2.dp, c.outline, RoundedCornerShape(6.dp)))
                 Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 14.dp))
@@ -447,7 +452,11 @@ private fun Subtasks(ui: TaskDetailUi, writable: Boolean, adding: Boolean, setAd
             }
         }
         if (writable) Box(Modifier.padding(start = 4.dp)) {
-            AddSubtask(adding, onStart = { setAdding(true) }, onAdd = vm::addSubtask, onStop = { setAdding(false) })
+            AddSubtask(adding, typer, onStart = { setAdding(true) }, onStop = { setAdding(false) })
+        }
+        // Under the line being typed in: a tap leaves that subtask in the list and goes on with the next.
+        if (writable && adding && typed != null) Box(Modifier.padding(start = 4.dp)) {
+            AddSubtask(typing = false, typer = null, onStart = { typer?.next() }, onStop = {})
         }
     }
 }

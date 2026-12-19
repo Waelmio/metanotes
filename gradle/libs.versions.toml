@@ -30,9 +30,13 @@ dav4jvm = "5.0.0"
 ktor = "3.6.2"
 # Drag to reorder (Phase 4): Reorderable by Calvin-LL, Apache-2.0, checked 2026-12-15 (3.1.0 of 2026-04-20 is the latest).
 reorderable = "3.1.0"
+# Week strip and month calendar on the Tasks date page: Calendar by kizitonwose, MIT, checked 2026-12-19 (2.10.1 of
+# 2026-03-28 is the latest; made with Compose 1.10, works with our 1.13).
+calendar = "2.10.1"
 
 [libraries]
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+calendar-compose = { module = "com.kizitonwose.calendar:compose", version.ref = "calendar" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }

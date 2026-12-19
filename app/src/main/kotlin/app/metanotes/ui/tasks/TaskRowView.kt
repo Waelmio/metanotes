@@ -178,7 +178,7 @@ fun TaskLine(
                 )
             }
             val dueText = r.dueDay?.let { d ->
-                if (dateGroup == DateGroup.TODAY || dateGroup == DateGroup.TOMORROW) r.dueMinute?.let { DueText.time(it, look.use24h) }
+                if (dateGroup == DateGroup.TODAY || dateGroup == DateGroup.TOMORROW || dateGroup == DateGroup.DAY) r.dueMinute?.let { DueText.time(it, look.use24h) }
                 else DueText.label(d, r.dueMinute, look.today, look.use24h, look.words)
             }
             val tags = TaskViews.tagsOf(r)

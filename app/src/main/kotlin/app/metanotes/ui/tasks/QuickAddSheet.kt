@@ -111,11 +111,12 @@ import kotlinx.coroutines.launch
  * truth: the Date button shows what the line says, and what is picked there is written into the line. A date typed
  * without an @ is offered on the button. Below: what can be finished ([QuickAddSuggest]), or the help text.
  * ⚙ opens the new task's page ([onOpenPage]); nothing is saved by that, and going back leads here again with what was
- * set there ([away]: the page is open). Enter adds the task and keeps the sheet open for the next one.
+ * set there ([away]: the page is open). Enter adds the task and keeps the sheet open for the next one. [startDay]: the
+ * day on the Date button at first, for tasks whose line says none (added while looking at that day).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolean, setAway: (Boolean) -> Unit, onOpenPage: () -> Unit, onDismiss: () -> Unit) {
+fun QuickAddSheet(ui: TasksUi, startList: Long, startDay: Long?, vm: TasksViewModel, away: Boolean, setAway: (Boolean) -> Unit, onOpenPage: () -> Unit, onDismiss: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -123,6 +124,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
     val text = field.text.toString()
     var priority by rememberSaveable { mutableStateOf<Int?>(null) }
     var listId by rememberSaveable { mutableStateOf(startList) }
+    var day by rememberSaveable { mutableStateOf(startDay) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     val focus = remember { FocusRequester() }
@@ -150,6 +152,8 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
     val zone = ZoneId.systemDefault()
     val heldDay = heldTask?.due?.dayHere(zone)
     val heldTime = heldTask?.due?.timeHere(zone)
+    // What is added: with the line's date, or the one set on the page, or else the day it started with.
+    val whole = if (parsed.date == null && heldDay == null) parsed.copy(date = day?.let(LocalDate::ofEpochDay)) else parsed
 
     fun setLine(line: String, at: Int = line.length) = field.edit {
         replace(0, length, line)
@@ -189,8 +193,8 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
         val l = list ?: return
         if (parsed.title.isBlank()) return
         scope.launch {
-            if (held == null) vm.add(l.id, parsed.title, parsed.date, parsed.time, parsed.tags, prio, parsed.repeat)
-            else vm.addDraft(vm.draft(text, parsed, prio, l.id)).join()
+            if (held == null) vm.add(l.id, whole.title, whole.date, whole.time, whole.tags, prio, whole.repeat)
+            else vm.addDraft(vm.draft(text, whole, prio, l.id)).join()
             vm.drafts.set(null)
             field.clearText()
             priority = null
@@ -200,7 +204,7 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
     fun openPage() {
         val l = list ?: return
         scope.launch {
-            vm.drafts.set(vm.draft(text, parsed, prio, l.id))
+            vm.drafts.set(vm.draft(text, whole, prio, l.id))
             setAway(true)
             keyboard?.hide()
             sheet.hide()
@@ -215,6 +219,8 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
             val now = VTodo.parse(d.ics)?.priority ?: 0
             if (now != VTodo.parse(d.sent)?.priority) priority = now
             listId = d.listId
+            // The page has changed or removed the date: that counts now.
+            if (VTodo.parse(d.ics)?.due != VTodo.parse(d.sent)?.due) day = null
             vm.drafts.set(kept)
             setLine(line)
             setAway(false)
@@ -282,11 +288,12 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
                                 val rule = heldTask?.rrule?.let { Repeats.parse(it, heldTime == null, zone) }
                                 Chip(label(heldDay, heldTime, rule), R.drawable.ic_calendar, on = true) { dialog = "date" }
                             }
+                            whole.date != null -> Chip(label(whole.date, null, null), R.drawable.ic_calendar, on = true) { dialog = "date" }
                             else -> Chip(stringResource(R.string.quick_add_date), R.drawable.ic_calendar) { dialog = "date" }
                         }
                         Box {
                             // A date in full words needs the room: then only the flag, so that the list stays in view.
-                            val flagOnly = prio == 0 && (parsed.date != null || offer != null || heldDay != null)
+                            val flagOnly = prio == 0 && (whole.date != null || offer != null || heldDay != null)
                             val name = stringResource(R.string.quick_add_priority)
                             Chip(
                                 if (flagOnly) null else if (prio == 0) name else priorityName(prio),
@@ -340,9 +347,9 @@ fun QuickAddSheet(ui: TasksUi, startList: Long, vm: TasksViewModel, away: Boolea
     }
     when (dialog) {
         "date" -> DateDialog(
-            start = (parsed.date ?: heldDay)?.toEpochDay(),
+            start = (whole.date ?: heldDay)?.toEpochDay(),
             onDismiss = { dialog = null },
-            onClear = { if (heldDay != null) changeHeld(null); setLine(QuickAddParser.withoutDate(text, datePlace())); dialog = null },
+            onClear = { day = null; if (heldDay != null) changeHeld(null); setLine(QuickAddParser.withoutDate(text, datePlace())); dialog = null },
             onPick = { d -> pickedDay = d; dialog = "time" },
         )
         "time" -> TimeDialog(

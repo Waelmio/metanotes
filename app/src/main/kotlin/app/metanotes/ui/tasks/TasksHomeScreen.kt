@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -67,7 +66,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -86,22 +84,22 @@ import app.metanotes.data.TaskOrder
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.navigation.ScreenMotion
 import app.metanotes.tasks.SubtaskTyping
-import app.metanotes.ui.common.FillAndScroll
 import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.home.keepsSideSwipes
 import app.metanotes.ui.theme.LocalExtraColors
+import java.time.LocalDate
 import sh.calvin.reorderable.ReorderableItem
 
-/** What the Tasks tab shows: everything, or one of the pages its numbers on top open. */
-private enum class TasksPage { MAIN, OVERDUE, TODAY, ALL }
+/** What the Tasks tab shows: everything, or the page by date, which the numbers on top and the lists' names open. */
+private enum class TasksPage { MAIN, DATES }
 
 /** How many completed tasks show at first, and with each "Show more". */
-private const val COMPLETED_STEP = 30
+internal const val COMPLETED_STEP = 30
 
 /**
  * The Tasks tab: the day's numbers, then every list with its tasks, then the completed ones. The numbers open the
- * same tasks by date.
+ * same tasks by date ([DatePage]).
  */
 @Composable
 fun TasksHomeScreen(
@@ -118,15 +116,17 @@ fun TasksHomeScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     var quickAdd by rememberSaveable { mutableStateOf<Long?>(null) }
+    var quickAddDay by rememberSaveable { mutableStateOf<Long?>(null) }
     // Quick add waits while the new task's page is open.
     var away by rememberSaveable { mutableStateOf(false) }
     KeepDraft(vm.drafts)
     val draft by vm.drafts.draft.collectAsStateWithLifecycle()
     val picked by vm.pickedLists.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(TasksPage.MAIN) }
-    val dateFilter by vm.filter.collectAsStateWithLifecycle()
-    // The lists picked on "All by date"; none, or only lists that are gone, means all of them.
-    val dateLists = dateFilter.lists intersect ui.lists.map { it.id }.toSet()
+    var dates by rememberSaveable(stateSaver = DateView.Saver) { mutableStateOf(DateView(DateTab.ALL)) }
+    val chips by vm.filter.collectAsStateWithLifecycle()
+    // The lists picked on the page by date; none, or only lists that are gone, means all of them.
+    val dateFilter = chips.copy(lists = chips.lists intersect ui.lists.map { it.id }.toSet())
     // The task whose "Add a subtask" line is being typed in.
     var adding by rememberSaveable { mutableStateOf<Long?>(null) }
     val mainList = rememberLazyListState()
@@ -135,25 +135,34 @@ fun TasksHomeScreen(
         TasksOff(server = ui.server, onTurnOn = { vm.turnOn() })
         return
     }
-    fun startQuickAdd(listId: Long?) {
+    fun startQuickAdd(listId: Long?, day: LocalDate? = null) {
         vm.drafts.set(null)
         away = false
+        quickAddDay = day?.toEpochDay()
         quickAdd = listId
     }
-    fun open(p: TasksPage) {
+    /** The page by date starts anew each time: on "This week", with no chip on but the [list] whose name was tapped. */
+    fun openDates(tab: DateTab, list: Long? = null) {
         adding = null
-        page = p
+        dates = DateView(tab)
+        vm.filter.value = DateFilter(lists = setOfNotNull(list))
+        page = TasksPage.DATES
     }
-    BackHandler(enabled = active && page != TasksPage.MAIN) { open(TasksPage.MAIN) }
+    fun closeDates() {
+        adding = null
+        page = TasksPage.MAIN
+    }
+    BackHandler(enabled = active && page == TasksPage.DATES) { closeDates() }
     Scaffold(
         snackbarHost = { UndoBar() },
         floatingActionButton = {
             if (ui.defaultList != null && adding == null) {
                 FloatingActionButton(
-                    // With one list picked, the task is for that one.
+                    // With one list picked, the task is for that one; on the page by date, for the day shown there.
                     onClick = {
-                        val chosen = if (page == TasksPage.ALL) dateLists else picked
-                        startQuickAdd((ui.lists.singleOrNull { it.id in chosen && it.writable } ?: ui.defaultList)?.id)
+                        val onDates = page == TasksPage.DATES
+                        val chosen = if (onDates) dateFilter.lists else picked
+                        startQuickAdd((ui.lists.singleOrNull { it.id in chosen && it.writable } ?: ui.defaultList)?.id, if (onDates) dates.newTaskDay(ui.today) else null)
                     },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -188,20 +197,17 @@ fun TasksHomeScreen(
                         ui.lists.isEmpty() -> NoLists(server = ui.server, syncing = sync.running, onSyncNow = { vm.syncNow() })
                         else -> MainList(
                             ui, picked, mainList, vm, rows,
-                            onOpen = { p -> if (p == TasksPage.ALL) vm.openAll(); open(p) },
-                            onOpenList = { id -> vm.openList(id); open(TasksPage.ALL) },
-                            onAdd = ::startQuickAdd,
+                            onOpen = { tab -> openDates(tab) },
+                            onOpenList = { id -> openDates(DateTab.ALL, list = id) },
+                            onAdd = { id -> startQuickAdd(id) },
                         )
                     }
                 } else {
-                    val title = when (p) {
-                        TasksPage.OVERDUE -> R.string.overdue
-                        TasksPage.TODAY -> R.string.today
-                        else -> R.string.all_by_date
-                    }
-                    val one = if (p == TasksPage.ALL) dateLists.singleOrNull()?.let { id -> ui.lists.firstOrNull { it.id == id } } else null
-                    PageHeader(one?.let { listName(it) } ?: stringResource(title), onBack = { open(TasksPage.MAIN) }, onOpenSearch)
-                    DatePage(p, ui, vm, rows)
+                    PageHeader(stringResource(R.string.by_date), onBack = { closeDates() }, onOpenSearch)
+                    DatePage(
+                        dates, { adding = null; dates = it }, dateFilter, { adding = null; vm.filter.value = it },
+                        rows, onFoldCompleted = { vm.toggleCompleted() },
+                    )
                 }
             }
         }
@@ -213,6 +219,7 @@ fun TasksHomeScreen(
         QuickAddSheet(
             ui = ui,
             startList = listId,
+            startDay = quickAddDay,
             vm = vm,
             away = away,
             setAway = { away = it },
@@ -277,9 +284,9 @@ private fun PageHeader(title: String, onBack: () -> Unit, onSearch: () -> Unit) 
 // ---- Rows, the same in every view ----
 
 /** What the rows of one view share: the data they show and what can be done with them. */
-private class RowActions(
+internal class RowActions(
     val ui: TasksUi,
-    val vm: TasksViewModel,
+    val vm: TaskEdits,
     val onOpenTask: (Long) -> Unit,
     val adding: Long?,
     val typer: SubtaskTyping<String>?,
@@ -292,7 +299,7 @@ private class RowActions(
 
 /** One task: its swipes, and the row itself on [color]. */
 @Composable
-private fun TaskRowIn(
+internal fun TaskRowIn(
     a: RowActions,
     look: RowLook,
     item: TaskItem,
@@ -344,7 +351,7 @@ private fun TaskRowIn(
 
 /** A row on the tree under its task: a subtask, or the line that adds one. [color]: the list's. [main]: as in [TaskRowIn]. */
 @Composable
-private fun TreeRow(
+internal fun TreeRow(
     a: RowActions, look: RowLook, slot: TaskSlot, color: Color, back: Color, main: Boolean,
     modifier: Modifier = Modifier, swipe: Boolean = true, moves: List<CustomAccessibilityAction> = emptyList(),
 ) {
@@ -376,7 +383,7 @@ private fun TreeRow(
 @Composable
 private fun MainList(
     ui: TasksUi, picked: Set<Long>, listState: LazyListState, vm: TasksViewModel, a: RowActions,
-    onOpen: (TasksPage) -> Unit, onOpenList: (Long) -> Unit, onAdd: (Long) -> Unit,
+    onOpen: (DateTab) -> Unit, onOpenList: (Long) -> Unit, onAdd: (Long) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     val mine = ui.order == TaskOrder.MINE
@@ -458,13 +465,14 @@ private fun ListChips(home: HomeView, picked: Set<Long>, onAll: () -> Unit, onPi
     }
 }
 
+/** A list in its colour, or without a [list] something else to pick, in the app's. [count]: its open tasks, where they are shown. */
 @Composable
-private fun ListChip(name: String, count: Int, list: TaskListEntity?, on: Boolean, onClick: () -> Unit) {
+internal fun ListChip(name: String, count: Int?, list: TaskListEntity?, on: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
     val back = if (!on) c.background else if (list == null) c.primaryContainer else listTint(list, 0.20f, 0.34f)
     val edge = if (!on) c.outlineVariant else if (list == null) c.primary else listStripe(list, back)
-    val spoken = name + ", " + pluralStringResource(R.plurals.open_tasks, count, count)
+    val spoken = if (count == null) name else name + ", " + pluralStringResource(R.plurals.open_tasks, count, count)
     Row(
         Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).clip(shape).background(back).border(if (on) 1.5.dp else 1.dp, edge, shape)
             .toggleable(on, role = Role.Checkbox) { onClick() }.semantics { contentDescription = spoken }
@@ -474,19 +482,19 @@ private fun ListChip(name: String, count: Int, list: TaskListEntity?, on: Boolea
     ) {
         if (list != null) Box(Modifier.size(9.dp).background(listStripe(list, back), CircleShape))
         Text(name, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
-        Text("$count", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.onSurface else c.onSurfaceVariant)
+        if (count != null) Text("$count", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.onSurface else c.onSurfaceVariant)
     }
 }
 
 /** The day's numbers: today (late tasks included) with what is done of it, then late tasks and all open ones. */
 @Composable
-private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
+private fun Tiles(t: Tiles, all: Int, onOpen: (DateTab) -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val total = t.todayTotal
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.primaryContainer)
-                .clickable(role = Role.Button) { onOpen(TasksPage.TODAY) }.padding(horizontal = 18.dp, vertical = 16.dp),
+                .clickable(role = Role.Button) { onOpen(DateTab.TODAY) }.padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -502,8 +510,8 @@ private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val late = t.late > 0
-            Tile(t.late, stringResource(R.string.overdue), R.drawable.ic_clock, if (late) c.errorContainer else c.surfaceContainer, if (late) c.onErrorContainer else c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.OVERDUE) }
-            Tile(all, stringResource(R.string.all_tasks), R.drawable.ic_tasks, c.surfaceContainer, c.onSurface, Modifier.weight(1f)) { onOpen(TasksPage.ALL) }
+            Tile(t.late, stringResource(R.string.overdue), R.drawable.ic_clock, if (late) c.errorContainer else c.surfaceContainer, if (late) c.onErrorContainer else c.onSurface, Modifier.weight(1f)) { onOpen(DateTab.OVERDUE) }
+            Tile(all, stringResource(R.string.all_tasks), R.drawable.ic_tasks, c.surfaceContainer, c.onSurface, Modifier.weight(1f)) { onOpen(DateTab.ALL) }
         }
     }
 }
@@ -601,7 +609,7 @@ private fun CardRow(last: Boolean, modifier: Modifier = Modifier, lifted: Boolea
 }
 
 /** "Completed · N" at the end of a view, closed at first, and its rows when open. */
-private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown: Int, a: RowActions, look: RowLook, main: Boolean, onFold: () -> Unit, onMore: () -> Unit) {
+internal fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown: Int, a: RowActions, look: RowLook, main: Boolean, onFold: () -> Unit, onMore: () -> Unit) {
     if (items.isEmpty()) return
     item(key = "completed", contentType = "completed") {
         val c = MaterialTheme.colorScheme
@@ -629,116 +637,10 @@ private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown:
     }
 }
 
-// ---- The pages by date ----
-
-@Composable
-private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowActions) {
-    val c = MaterialTheme.colorScheme
-    val chosen by vm.filter.collectAsStateWithLifecycle()
-    val shownLists = ui.lists.map { it.id }.toSet()
-    val filter = if (page == TasksPage.ALL) chosen.copy(lists = chosen.lists intersect shownLists) else DateFilter()
-    val sections = remember(ui.rows, ui.today, ui.now, filter, page) {
-        val all = TaskViews.byDate(ui.rows, ui.today, ui.now, filter)
-        when (page) {
-            TasksPage.OVERDUE -> all.filter { it.group == DateGroup.OVERDUE }
-            TasksPage.TODAY -> TaskViews.todayPage(all)
-            else -> all
-        }
-    }
-    // What was completed today on the day's two pages (only the late ones on "Overdue"), everything completed on "All".
-    val completed = remember(ui.rows, ui.lists, ui.today, page, filter.lists) {
-        val done = TaskViews.homeView(ui.rows, ui.lists).completed.filter { filter.lists.isEmpty() || it.row.listId in filter.lists }
-        if (page == TasksPage.ALL) done else TaskViews.doneOn(done, ui.today, lateOnly = page == TasksPage.OVERDUE)
-    }
-    val look = rowLook(ui.today, ui.now, ui.priority)
-    var shown by rememberSaveable { mutableIntStateOf(COMPLETED_STEP) }
-    if (page == TasksPage.ALL) {
-        val home = remember(ui.rows, ui.lists) { TaskViews.homeView(ui.rows, ui.lists) }
-        if (home.sections.size > 1) ListChips(home, filter.lists, onAll = { vm.allDateLists() }, onPick = vm::pickDateList)
-        val tags = remember(ui.rows) { TaskViews.topTags(ui.rows) }
-        val chips = rememberLazyListState()
-        LazyRow(Modifier.keepsSideSwipes(chips), state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(stringResource(R.string.filter_high_priority), filter.highOnly) { vm.toggleHigh() } }
-            items(tags) { t -> FilterChip("#$t", filter.tags.any { it.equals(t, true) }) { vm.toggleTag(t) } }
-        }
-    }
-    PullToSync(enabled = ui.server, Modifier.fillMaxSize()) {
-        if (sections.isEmpty() && completed.isEmpty() && filter.copy(lists = emptySet()) == DateFilter()) {
-            FillAndScroll {
-                when (page) {
-                    TasksPage.ALL -> AllDone(stringResource(R.string.all_done), stringResource(if (ui.someHidden) R.string.all_done_by_date_hidden else R.string.all_done_by_date_text))
-                    TasksPage.TODAY -> AllDone(stringResource(R.string.nothing_due_today), null)
-                    else -> AllDone(stringResource(R.string.nothing_late), null)
-                }
-            }
-            return@PullToSync
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-            if (sections.isEmpty()) item(key = "none") {
-                val text = when {
-                    filter.copy(lists = emptySet()) != DateFilter() -> R.string.nothing_matches
-                    page == TasksPage.OVERDUE -> R.string.nothing_late
-                    page == TasksPage.TODAY -> R.string.nothing_due_today
-                    else -> R.string.all_done
-                }
-                Text(stringResource(text), color = c.onSurfaceVariant, modifier = Modifier.padding(20.dp))
-            }
-            for (s in sections) {
-                if (page != TasksPage.OVERDUE) item(key = "h-${s.group}") { DateHeading(s, ui, look.words) }
-                items(
-                    TaskViews.slots(s.items, a.typing) { a.lists[it.listId]?.writable != false },
-                    key = { if (it.inTree) "${it.root}-${it.item?.row?.id ?: if (it.fresh) "next" else "add"}" else it.root },
-                    contentType = { if (it.inTree) "tree" else "task" },
-                ) { slot ->
-                    Box(Modifier.animateItem()) {
-                        val item = slot.item
-                        val list = a.lists[slot.addTo?.listId ?: item?.row?.listId]
-                        if (slot.inTree || item == null) TreeRow(a, look, slot, listStripe(list), c.background, main = false)
-                        else TaskRowIn(a, look, item, c.background, list = list, strip = listStripe(list), opens = slot.opens, label = filter.lists.size != 1, dateGroup = s.group)
-                    }
-                }
-            }
-            completed(completed, ui.completedOpen, shown, a, look, main = false, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
-        }
-    }
-}
-
-@Composable
-private fun LazyItemScope.DateHeading(s: DateSection, ui: TasksUi, words: DueWords) {
-    val c = MaterialTheme.colorScheme
-    val label = when (s.group) {
-        DateGroup.OVERDUE -> stringResource(R.string.overdue)
-        DateGroup.TODAY -> DueText.todayHeading(ui.today, words)
-        DateGroup.TOMORROW -> stringResource(R.string.group_tomorrow)
-        DateGroup.LATER -> stringResource(R.string.group_later)
-        DateGroup.NO_DATE -> stringResource(R.string.group_no_date)
-    }
-    Text(
-        label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        color = if (s.group == DateGroup.OVERDUE) c.error else c.onSurfaceVariant,
-        modifier = Modifier.animateItem().padding(start = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-    )
-}
-
-@Composable
-private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(17.dp)
-    Text(
-        label,
-        fontSize = 14.sp,
-        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-        color = if (on) c.primary else c.onSurface,
-        modifier = Modifier.heightIn(min = 34.dp).clip(shape)
-            .then(if (on) Modifier.background(c.primaryContainer) else Modifier.border(1.dp, c.outlineVariant, shape))
-            .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    )
-}
-
 // ---- Empty states ----
 
 @Composable
-private fun AllDone(title: String, text: String?) {
+internal fun AllDone(title: String, text: String?) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val soft = c.primaryContainer

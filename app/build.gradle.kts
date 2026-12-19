@@ -140,6 +140,8 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.reorderable)
+    // The calendar asks for Compose's preview tools, which only Android Studio needs: left out of the app.
+    implementation(libs.calendar.compose) { exclude(group = "androidx.compose.ui", module = "ui-tooling") }
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

@@ -12,7 +12,26 @@
     <string name="search">Search</string>
     <string name="overdue">Overdue</string>
     <string name="all_tasks">All</string>
-    <string name="all_by_date">All by date</string>
+    <!-- The page by date: its title and tabs, and the calendar of the last one -->
+    <string name="by_date">By date</string>
+    <string name="all_lists">All lists</string>
+    <string name="this_week">This week</string>
+    <string name="calendar_month">Month</string>
+    <string name="calendar_week">Week</string>
+    <string name="show_month">Show the month</string>
+    <string name="show_week">Show the week</string>
+    <string name="week_before">Week before</string>
+    <string name="week_next">Next week</string>
+    <string name="month_before">Month before</string>
+    <string name="month_next">Next month</string>
+    <string name="pick_days_hint">Tap a day, or two for a range</string>
+    <string name="pick_second_day_hint">Tap another day for a range</string>
+    <string name="picked_days_hint">%1$d days. Tap a day to start again</string>
+    <!-- For screen readers, after a day's name -->
+    <string name="no_tasks">no tasks</string>
+    <!-- "Nothing due on Tue 22 Dec." -->
+    <string name="nothing_due_on">Nothing due on %1$s.</string>
+    <string name="nothing_due_these_days">Nothing due on these days.</string>
     <!-- On the card "Today": 1 of 5 done -->
     <string name="done_of">%1$d of %2$d done</string>
     <string name="nothing_due_today">Nothing due today</string>
@@ -48,7 +67,6 @@
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="yesterday">Yesterday</string>
-    <string name="group_tomorrow">Tomorrow</string>
     <string name="group_later">Later</string>
     <string name="group_no_date">No date</string>
     <string name="filter_high_priority">High priority</string>

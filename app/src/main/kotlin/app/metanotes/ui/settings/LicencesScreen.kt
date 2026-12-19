@@ -44,6 +44,16 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """.trim()
 
+private val CALENDAR_NOTICE = """
+Copyright (c) 2019 Kizito Nwose
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+""".trim()
+
 /** Every library shipped in the app (test-only libraries and build tools are not shipped, so not listed). */
 private val LIBRARIES = listOf(
     Library("commonmark-java 0.33.0 (with its tables, strikethrough and task list extensions)", "Robin Stocker and contributors", R.string.licences_bsd2, COMMONMARK_NOTICE),
@@ -56,6 +66,7 @@ private val LIBRARIES = listOf(
     Library("Ktor client 3.6.2 and kotlinx-io", "JetBrains", R.string.licences_apache),
     Library("Guava 33.7.2", "The Guava Authors", R.string.licences_apache),
     Library("Reorderable 3.1.0", "Calvin Liang", R.string.licences_apache),
+    Library("Calendar 2.10.1", "Kizito Nwose", R.string.licences_mit, CALENDAR_NOTICE),
     Library("Dagger / Hilt 2.61", "Google", R.string.licences_apache),
     Library("Jetpack Compose (BOM 2026.12.00), Activity 1.13.0", "The Android Open Source Project", R.string.licences_apache),
     Library("Navigation 3 1.2.2, Lifecycle 2.11.1, Hilt for AndroidX 1.4.0", "The Android Open Source Project", R.string.licences_apache),

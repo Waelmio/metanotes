@@ -93,6 +93,17 @@ data class TasksUi(
     val server: Boolean get() = account?.type == AccountType.NEXTCLOUD
 }
 
+/** What can be done to a task on its row. */
+interface TaskEdits {
+    fun setDone(id: Long, done: Boolean)
+
+    /** The row was swiped far enough. */
+    fun swiped(row: TaskRow, action: SwipeAction)
+
+    /** Opens or closes its subtasks. */
+    fun toggleSubtasks(row: TaskRow)
+}
+
 @HiltViewModel
 class TasksViewModel @Inject constructor(
     notesRepo: NotesRepository,
@@ -106,7 +117,7 @@ class TasksViewModel @Inject constructor(
     val drafts: TaskDrafts,
     notesSync: NotesSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
-) : ViewModel() {
+) : ViewModel(), TaskEdits {
     val sync: StateFlow<SyncStatus> = notesSync.status
 
     /** Subtasks opened or closed a moment ago, not yet written into their task. */
@@ -156,7 +167,7 @@ class TasksViewModel @Inject constructor(
     val quickAddSuggestions: StateFlow<QuickAddSuggestions> =
         settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
 
-    /** By date's filter chips (not remembered, choice 24). */
+    /** The chips of the page by date: not remembered, so that nothing seems to be missing later. */
     val filter = MutableStateFlow(DateFilter())
 
     fun foldList(id: Long) {
@@ -192,33 +203,17 @@ class TasksViewModel @Inject constructor(
         }
     }
 
-    /** The "All" tile: every list, the other chips as they were. */
-    fun openAll() = filter.update { it.copy(lists = emptySet()) }
-
-    /** A list's name: its own page, with no other chip on. */
-    fun openList(id: Long) {
-        filter.value = DateFilter(lists = setOf(id))
-    }
-
-    fun pickDateList(id: Long) = filter.update { f -> f.copy(lists = if (id in f.lists) f.lists - id else f.lists + id) }
-
-    fun allDateLists() = openAll()
-
-    fun toggleHigh() = filter.value.let { filter.value = it.copy(highOnly = !it.highOnly) }
-
-    fun toggleTag(tag: String) = filter.value.let { f ->
-        filter.value = f.copy(tags = if (f.tags.any { it.equals(tag, true) }) f.tags.filterNot { it.equals(tag, true) }.toSet() else f.tags + tag)
-    }
-
     fun syncNow() = scheduler.syncNow()
 
     fun turnOn() = ui.value.account?.let { a -> appScope.launch { repo.turnOn(a.id) } }
 
     // The changes outlive the screen (a tick right before leaving still counts).
-    fun setDone(id: Long, done: Boolean) = ticks.setDone(id, done)
+    override fun setDone(id: Long, done: Boolean) {
+        ticks.setDone(id, done)
+    }
 
     /** A task's row was swiped far enough. Deleting takes its subtasks along, as on the task's page; the bar offers Undo. */
-    fun swiped(row: TaskRow, action: SwipeAction) {
+    override fun swiped(row: TaskRow, action: SwipeAction) {
         when (action) {
             SwipeAction.TOGGLE_DONE -> setDone(row.id, !row.done)
             SwipeAction.DELETE -> appScope.launch { undo.deleteTask(row.id) }
@@ -234,7 +229,7 @@ class TasksViewModel @Inject constructor(
      * Opens or closes a task's subtasks, at once on the screen. It is written into the task (and sent) two seconds
      * later, so opening and closing quickly makes one change; a list that can't be changed keeps it on this phone.
      */
-    fun toggleSubtasks(row: TaskRow) {
+    override fun toggleSubtasks(row: TaskRow) {
         val closed = !row.hideSubtasks
         val u = ui.value
         val account = u.account ?: return

@@ -77,13 +77,21 @@ data class TaskSlot(
 /** The line that adds subtasks to [root] is being typed in; [uid]: the subtask it writes, once it has a letter. */
 data class TreeTyping(val root: Long, val uid: String?)
 
-enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
+/** [DAY]: any other of the days picked; [LATER] and [NO_DATE] are only on the tab with all tasks. */
+enum class DateGroup { OVERDUE, TODAY, TOMORROW, DAY, LATER, NO_DATE }
 
-data class DateSection(val group: DateGroup, val items: List<TaskItem>)
+/** [day]: the one day the section is about; null for the groups that mix days. */
+data class DateSection(val group: DateGroup, val items: List<TaskItem>, val day: LocalDate? = null) {
+    /** The number beside its name: its tasks, without the subtasks under them. */
+    val count: Int get() = items.count { it.depth == 0 }
+}
 
-/** By date's filter chips (choice 24): high priority, and tags (all chosen ones must be on the task). */
-/** By date's chips: [lists] empty means every list. */
-data class DateFilter(val highOnly: Boolean = false, val tags: Set<String> = emptySet(), val lists: Set<Long> = emptySet())
+/** The chips of the page by date: high priority, tags (all chosen ones must be on the task), and lists (none: every list). */
+data class DateFilter(val highOnly: Boolean = false, val tags: Set<String> = emptySet(), val lists: Set<Long> = emptySet()) {
+    fun tapList(id: Long) = copy(lists = if (id in lists) lists - id else lists + id)
+
+    fun tapTag(tag: String) = copy(tags = if (tags.any { it.equals(tag, true) }) tags.filterNot { it.equals(tag, true) }.toSet() else tags + tag)
+}
 
 /** Builds the two views of the Tasks home from the rows (pure, so tested on the PC). */
 object TaskViews {
@@ -206,6 +214,12 @@ object TaskViews {
     fun todayPage(sections: List<DateSection>): List<DateSection> =
         sections.filter { it.group == DateGroup.OVERDUE || it.group == DateGroup.TODAY }
 
+    /** "Completed" under a [range] of days: of [done], the ones due on those days, and with [today] among them the ones completed today. */
+    fun doneIn(done: List<TaskItem>, range: DayRange, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<TaskItem> {
+        val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        return done.filter { i -> i.row.dueDay?.let { LocalDate.ofEpochDay(it) in range } == true || (today in range && (i.row.completedAt ?: 0) >= from) }
+    }
+
     /** Of [done], the ones completed on [today]; with [lateOnly], only those that were late (the Overdue page). */
     fun doneOn(done: List<TaskItem>, today: LocalDate, lateOnly: Boolean, zone: ZoneId = ZoneId.systemDefault()): List<TaskItem> {
         val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -258,31 +272,65 @@ object TaskViews {
      * date can show twice, under its task and at its own date.
      */
     fun byDate(rows: List<TaskRow>, today: LocalDate, now: Long, filter: DateFilter = DateFilter()): List<DateSection> {
+        val t = today.toEpochDay()
+        return dated(rows, filter) { r ->
+            val d = r.dueDay
+            when {
+                DueText.late(r, today, now) -> Place(DateGroup.OVERDUE)
+                d == null -> Place(DateGroup.NO_DATE)
+                // A day that has passed is late, unless the phone's time zone has changed since.
+                d <= t -> Place(DateGroup.TODAY, today)
+                d == t + 1 -> Place(DateGroup.TOMORROW, today.plusDays(1))
+                else -> Place(DateGroup.LATER)
+            }
+        }
+    }
+
+    /**
+     * The open tasks due in [range], day by day. With today among the days, all late tasks come first, as on the Today
+     * page; otherwise every task stands at its own day.
+     */
+    fun inRange(rows: List<TaskRow>, today: LocalDate, now: Long, range: DayRange, filter: DateFilter = DateFilter()): List<DateSection> {
+        val withToday = today in range
+        return dated(rows, filter) { r ->
+            if (withToday && DueText.late(r, today, now)) return@dated Place(DateGroup.OVERDUE)
+            val due = LocalDate.ofEpochDay(r.dueDay ?: return@dated null)
+            val day = if (withToday && due < today) today else due
+            when {
+                day !in range -> null
+                day == today -> Place(DateGroup.TODAY, day)
+                day == today.plusDays(1) -> Place(DateGroup.TOMORROW, day)
+                else -> Place(DateGroup.DAY, day)
+            }
+        }
+    }
+
+    /** The open tasks due on each day, for the calendar's dots. */
+    fun perDay(rows: List<TaskRow>, today: LocalDate, now: Long, filter: DateFilter = DateFilter()): Map<LocalDate, DayCount> =
+        rows.filter { !it.done && it.dueDay != null && matches(it, filter) }.groupBy { LocalDate.ofEpochDay(it.dueDay!!) }
+            .mapValues { (_, due) -> DayCount(due.size, due.count { DueText.late(it, today, now) }) }
+
+    private fun matches(r: TaskRow, filter: DateFilter): Boolean =
+        (filter.lists.isEmpty() || r.listId in filter.lists) && (!filter.highOnly || band(r.priority) == Band.HIGH) &&
+            filter.tags.all { tag -> tagsOf(r).any { it.equals(tag, ignoreCase = true) } }
+
+    private data class Place(val group: DateGroup, val day: LocalDate? = null)
+
+    /** The sections of the page by date; [place]: the one a task goes to, null: not shown. */
+    private fun dated(rows: List<TaskRow>, filter: DateFilter, place: (TaskRow) -> Place?): List<DateSection> {
         val kids = rows.groupBy { it.listId }.values.flatMap { children(it).entries }.associate { it.key to it.value }
         val topRows = rows.groupBy { it.listId }.values.flatMap { topLevel(it) }
         val left = leftOpen(topRows, kids)
         val tops = (topRows + left.keys).map { it.id }.toSet()
-        val t = today.toEpochDay()
-        val shown = rows.filter { !it.done && (it.id in tops || it.dueDay != null) }
-            .filter { filter.lists.isEmpty() || it.listId in filter.lists }
-            .filter { !filter.highOnly || band(it.priority) == Band.HIGH }
-            .filter { r -> filter.tags.all { tag -> tagsOf(r).any { it.equals(tag, ignoreCase = true) } } }
-        fun group(r: TaskRow): DateGroup {
-            if (DueText.late(r, today, now)) return DateGroup.OVERDUE
-            val d = r.dueDay ?: return DateGroup.NO_DATE
-            return when {
-                // A day that has passed is late, unless the phone's time zone has changed since.
-                d <= t -> DateGroup.TODAY
-                d == t + 1 -> DateGroup.TOMORROW
-                else -> DateGroup.LATER
-            }
-        }
-        return shown.groupBy(::group).toSortedMap().map { (g, list) ->
-            DateSection(g, list.sortedWith(order).flatMap { r ->
+        val shown = HashMap<Place, MutableList<TaskRow>>()
+        for (r in rows) if (!r.done && (r.id in tops || r.dueDay != null) && matches(r, filter)) place(r)?.let { shown.getOrPut(it) { ArrayList() } += r }
+        // The groups in their order, and the days in theirs.
+        return shown.entries.sortedWith(compareBy({ it.key.group }, { it.key.day })).map { (p, list) ->
+            DateSection(p.group, list.sortedWith(order).flatMap { r ->
                 val out = ArrayList<TaskItem>()
                 nest(r, 0, kids, left, order, HashSet(), out)
                 out
-            })
+            }, p.day)
         }
     }
 
@@ -371,8 +419,4 @@ object DueText {
         val d = dueDay ?: return false
         return d < today.toEpochDay()
     }
-
-    /** "Today · Mon 14 Dec" for By date's heading. */
-    fun todayHeading(today: LocalDate, words: DueWords = DueWords(), locale: Locale = Locale.getDefault()): String =
-        "${words.today} · ${today.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))}"
 }

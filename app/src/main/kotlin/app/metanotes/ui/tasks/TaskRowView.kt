@@ -193,7 +193,7 @@ fun TaskLine(
                 }
             }
         }
-        if (item.subsTotal > 0 && onFold != null && !wasDone) SubtasksButton(item.subsDone, item.subsTotal, folded, if (sub) c.surfaceContainerHighest else c.surfaceContainerHigh, onFold)
+        if (item.subsTotal > 0 && onFold != null && !wasDone) SubtasksButton(item.subsDone, item.subsTotal, folded, c.surfaceContainerHigh, onFold)
     }
 }
 
@@ -399,13 +399,70 @@ fun StrikeText(text: AnnotatedString, done: Boolean, style: TextStyle, modifier:
 
 // ---- Pieces shared by the main screen and the task page ----
 
-/** A list's colour along the left edge: straight for a card, [round] for a row that stands on its own. */
-fun Modifier.drawStripe(color: Color, start: Dp = 0.dp, inset: Dp = 0.dp, round: Boolean = false): Modifier = drawWithContent {
+// The tree of subtasks: a task's short strip, which goes on down beside its subtasks as a thin line, with a branch to
+// each one. Every x is measured from the row's start edge.
+private val STRIP_START = 8.dp
+private val STRIP_WIDTH = 5.dp
+private val STRIP_INSET = 7.dp
+private val TREE_LINE = 2.dp
+private val BRANCH_ROUND = 8.dp
+
+/** Where the box of a subtask at [level] (1 to 3) starts. */
+private fun treeBox(level: Int): Dp = 34.dp + 28.dp * (level - 1)
+
+/** Where the line that the subtasks of a row at [level] hang on runs: the task's strip, or the middle of a subtask's box. */
+private fun treeLine(level: Int): Dp = if (level == 0) STRIP_START + STRIP_WIDTH / 2 else treeBox(level) + 10.dp
+
+/** How far a subtask's row starts in: its box sits 14 dp into its touch area. */
+fun treeIndent(level: Int): Dp = treeBox(level) - 14.dp
+
+/**
+ * A task's own short strip in its list's colour ([faded] under "Completed"), and when [opens] the thin line that goes
+ * on from it to the subtasks below. It moves with the row when swiped.
+ */
+fun Modifier.taskStrip(color: Color, faded: Boolean = false, opens: Boolean = false): Modifier = this
+    .drawWithContent {
+        drawContent()
+        val c = color.copy(alpha = if (faded) 0.45f else 1f)
+        val w = STRIP_WIDTH.toPx()
+        val inset = STRIP_INSET.toPx()
+        val x = edge(STRIP_START.toPx(), w)
+        drawRoundRect(c, Offset(x, inset), Size(w, size.height - 2 * inset), CornerRadius(3.dp.toPx()))
+        if (opens) {
+            val line = TREE_LINE.toPx()
+            drawRect(c, Offset(x + (w - line) / 2, size.height - inset - w), Size(line, inset + w))
+        }
+    }
+    .padding(start = 10.dp)
+
+/**
+ * The tree beside a subtask's row, or beside the line that adds one: the lines that go on past it and its own branch,
+ * in [color]. Drawn behind the row, so a swipe moves the row over it and leaves the tree in place.
+ */
+fun Modifier.subtaskTree(level: Int, last: Boolean, rail: (Int) -> Boolean, color: Color): Modifier = drawWithContent {
     drawContent()
-    val w = 5.dp.toPx()
-    val x = if (layoutDirection == LayoutDirection.Ltr) start.toPx() else size.width - start.toPx() - w
-    drawRoundRect(color, Offset(x, inset.toPx()), Size(w, size.height - 2 * inset.toPx()), CornerRadius(if (round) 3.dp.toPx() else 0f))
+    val line = TREE_LINE.toPx()
+    val h = size.height
+    for (k in 0 until level) {
+        if (rail(k)) drawRect(color, Offset(edge(treeLine(k).toPx() - line / 2, line), 0f), Size(line, h))
+    }
+    val from = treeLine(level - 1).toPx()
+    val to = treeBox(level).toPx() - 5.dp.toPx()
+    val r = BRANCH_ROUND.toPx().coerceAtMost(h / 2)
+    val mid = h / 2
+    fun x(v: Float) = if (layoutDirection == LayoutDirection.Ltr) v else size.width - v
+    val branch = Path().apply {
+        moveTo(x(from), 0f)
+        lineTo(x(from), mid - r)
+        quadraticTo(x(from), mid, x(from + r), mid)
+        lineTo(x(to), mid)
+    }
+    drawPath(branch, color, style = Stroke(line, cap = if (last) StrokeCap.Round else StrokeCap.Butt))
 }
+
+/** [start] from the start edge, for a shape [width] wide, in either reading direction. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.edge(start: Float, width: Float): Float =
+    if (layoutDirection == LayoutDirection.Ltr) start else size.width - start - width
 
 /** A piece of a card; while it is dragged it lies above the others. */
 fun Modifier.liftedCard(lifted: Boolean, shape: Shape): Modifier = (if (lifted) shadow(8.dp, shape) else this).clip(shape)

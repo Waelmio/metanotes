@@ -220,12 +220,28 @@ class TaskViewsTest {
         assertEquals(listOf("Cable" to 0), d[1].items.map { it.row.summary to it.depth })
     }
 
-    @Test fun subtasksLieInOneBoxWithTheLineThatAddsOne() {
+    @Test fun subtasksHangOnATreeWithTheLineThatAddsOne() {
         val rows = listOf(row("A", due = t), row("A1", parent = "A"), row("A11", parent = "A1"), row("B", due = t + 1), row("C", due = t + 2, hide = true), row("C1", parent = "C"))
         val open = TaskViews.listView(rows, 1).open
-        fun text(s: TaskSlot) = (s.item?.row?.summary ?: "+${s.addTo!!.summary}") + (if (s.inBox) "|" else "") + (if (s.boxStart) "<" else "") + (if (s.boxEnd) ">" else "")
-        assertEquals(listOf("A", "A1|<", "A11|", "+A|>", "B", "C"), TaskViews.slots(open) { true }.map(::text))
-        assertEquals(listOf("A", "A1|<", "A11|>", "B", "C"), TaskViews.slots(open) { false }.map(::text))
+        // Name, then on the tree: level, "." when last, and which lines go on past the row.
+        fun text(s: TaskSlot) = (s.item?.row?.summary ?: "+${s.addTo!!.summary}") + (if (s.opens) "v" else "") +
+            (if (s.inTree) " ${s.level}${if (s.last) "." else ""}${(0..2).filter { s.rail(it) }.joinToString("")}" else "")
+        assertEquals(listOf("Av", "A1 10", "A11 2.0", "+A 1.", "B", "C"), TaskViews.slots(open) { true }.map(::text))
+        assertEquals(listOf("Av", "A1 1.", "A11 2.", "B", "C"), TaskViews.slots(open) { false }.map(::text))
         assertEquals(setOf(open[0].row.id), TaskViews.slots(open) { true }.take(4).map { it.root }.toSet())
+    }
+
+    @Test fun deepTreesKeepTheLinesOfEachLevel() {
+        val rows = listOf(
+            row("A", due = t), row("A1", parent = "A"), row("A11", parent = "A1"), row("A111", parent = "A11"), row("A1111", parent = "A111"),
+            row("A12", parent = "A1"), row("A2", parent = "A"),
+        )
+        val open = TaskViews.listView(rows, 1).open
+        fun text(s: TaskSlot) = (s.item?.row?.summary ?: "+") + if (!s.inTree) "" else " ${s.level}${if (s.last) "." else ""}${(0..2).filter { s.rail(it) }.joinToString("")}"
+        // Deeper than three stands at the third level, as if beside the one above it.
+        assertEquals(
+            listOf("A", "A1 10", "A11 201", "A111 3012", "A1111 3.01", "A12 2.0", "A2 10", "+ 1."),
+            TaskViews.slots(open) { true }.map(::text),
+        )
     }
 }

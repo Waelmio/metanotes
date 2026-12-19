@@ -44,18 +44,27 @@ data class HomeView(val sections: List<HomeSection>, val completed: List<TaskIte
 data class Tiles(val late: Int = 0, val today: Int = 0, val doneToday: Int = 0)
 
 /**
- * A row as it is drawn: a task, or the line that adds a subtask to [addTo]. A task's open subtasks and that line lie
- * together in one box under it.
+ * A row as it is drawn: a task, or the line that adds a subtask to [addTo]. A task's open subtasks and that line hang
+ * under it on a tree of thin lines in the list's colour.
  */
 data class TaskSlot(
     val item: TaskItem?,
     val addTo: TaskRow? = null,
     /** The task at the top that this row belongs to. */
     val root: Long,
-    val inBox: Boolean = false,
-    val boxStart: Boolean = false,
-    val boxEnd: Boolean = false,
-)
+    /** A subtask, or the line that adds one: a row on the tree under [root]. */
+    val inTree: Boolean = false,
+    /** On the tree: how far in, 1 to [TaskViews.TREE_LEVELS]. */
+    val level: Int = 0,
+    /** On the tree: no later row at the same level under the same task, so its branch ends the line it hangs on. */
+    val last: Boolean = false,
+    /** On the tree: bit k set when the line of level k (0 is the top task's) goes on past this row to a later one. */
+    val rails: Int = 0,
+    /** A task at the top with rows on the tree under it: its strip goes on down as the tree's line. */
+    val opens: Boolean = false,
+) {
+    fun rail(k: Int): Boolean = rails and (1 shl k) != 0
+}
 
 enum class DateGroup { OVERDUE, TODAY, TOMORROW, LATER, NO_DATE }
 
@@ -182,19 +191,35 @@ object TaskViews {
         )
     }
 
+    /** How far in a subtask can be drawn: deeper ones stand at the last level. */
+    const val TREE_LEVELS = 3
+
     /** The rows to draw for [items]; [canAdd]: whether a subtask can be added to the task (a list that can be changed). */
     fun slots(items: List<TaskItem>, canAdd: (TaskRow) -> Boolean): List<TaskSlot> {
         val out = ArrayList<TaskSlot>()
         var i = 0
         while (i < items.size) {
             val top = items[i++]
-            out += TaskSlot(top, root = top.row.id)
             val start = i
             while (i < items.size && items[i].depth > top.depth) i++
+            val add = canAdd(top.row) && i > start
+            out += TaskSlot(top, root = top.row.id, opens = i > start)
             if (i == start) continue
-            val add = canAdd(top.row)
-            for (j in start until i) out += TaskSlot(items[j], null, top.row.id, inBox = true, boxStart = j == start, boxEnd = !add && j == i - 1)
-            if (add) out += TaskSlot(null, top.row, top.row.id, inBox = true, boxEnd = true)
+            val levels = (start until i).map { (items[it].depth - top.depth).coerceIn(1, TREE_LEVELS) } + listOfNotNull(1.takeIf { add })
+            // From the end: whether a row of each level comes later, before one that is less far in ends that level.
+            val later = BooleanArray(TREE_LEVELS + 1)
+            val tree = arrayOfNulls<TaskSlot>(levels.size)
+            for (j in levels.indices.reversed()) {
+                val l = levels[j]
+                var rails = 0
+                for (k in 0 until l - 1) if (later[k + 1]) rails = rails or (1 shl k)
+                if (later[l]) rails = rails or (1 shl (l - 1))
+                val item = if (j < i - start) items[start + j] else null
+                tree[j] = TaskSlot(item, if (item == null) top.row else null, top.row.id, inTree = true, level = l, last = !later[l], rails = rails)
+                later[l] = true
+                for (m in l + 1..TREE_LEVELS) later[m] = false
+            }
+            tree.forEach { out += it!! }
         }
         return out
     }

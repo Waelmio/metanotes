@@ -292,7 +292,12 @@ private fun TaskRowIn(
     item: TaskItem,
     color: Color,
     modifier: Modifier = Modifier,
+    /** The list's name on the row, in views that mix lists. */
     list: TaskListEntity? = null,
+    /** The task's own strip in its list's colour; subtasks have none. */
+    strip: Color? = null,
+    /** Subtasks hang under it: the strip goes on down to them. */
+    opens: Boolean = false,
     /** The list's name on the row: not on a page of that one list. */
     label: Boolean = true,
     dateGroup: DateGroup? = null,
@@ -311,7 +316,7 @@ private fun TaskRowIn(
         CustomAccessibilityAction(stringResource(R.string.delete)) { a.vm.swiped(item.row, SwipeAction.DELETE); true },
     ) + moves
     SwipeableTask(done, enabled = writable && swipe && !turning, onAction = { a.vm.swiped(shown.row, it) }) {
-        Box(Modifier.background(color).then(if (list != null) Modifier.ownStripe(listStripe(list), faded) else Modifier).then(modifier)) {
+        Box(Modifier.background(color).then(if (strip != null) Modifier.taskStrip(strip, faded, opens) else Modifier).then(modifier)) {
             TaskLine(
                 shown, list?.takeIf { label }, look, writable,
                 onToggle = { toggle() },
@@ -326,20 +331,17 @@ private fun TaskRowIn(
     }
 }
 
-/** A row in the box under its task: a subtask, or the line that adds one. */
+/** A row on the tree under its task, in [color] (the list's): a subtask, or the line that adds one. */
 @Composable
-private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Modifier = Modifier, swipe: Boolean = true, moves: List<CustomAccessibilityAction> = emptyList()) {
-    val c = MaterialTheme.colorScheme
-    val top = if (slot.boxStart) 14.dp else 0.dp
-    val bottom = if (slot.boxEnd) 14.dp else 0.dp
-    Column(
-        Modifier.padding(start = 14.dp, end = 12.dp, bottom = if (slot.boxEnd) 10.dp else 0.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)).background(c.surfaceContainerHigh),
-    ) {
-        if (!slot.boxStart) HorizontalDivider(Modifier.padding(start = 42.dp, end = 12.dp), color = c.onSurface.copy(alpha = 0.09f))
+private fun TreeRow(
+    a: RowActions, look: RowLook, slot: TaskSlot, color: Color, back: Color,
+    modifier: Modifier = Modifier, swipe: Boolean = true, moves: List<CustomAccessibilityAction> = emptyList(),
+) {
+    // The tree stays where it is; only the row beside it is swiped.
+    Box(Modifier.fillMaxWidth().background(back).subtaskTree(slot.level, slot.last, slot::rail, color).padding(start = treeIndent(slot.level))) {
         val item = slot.item
         if (item != null) {
-            TaskRowIn(a, look, item, c.surfaceContainerHigh, modifier.padding(start = (24 * (item.depth - 1).coerceIn(0, 2)).dp), swipe = swipe, moves = moves)
+            TaskRowIn(a, look, item, back, modifier, swipe = swipe, moves = moves)
         } else if (slot.addTo != null) {
             AddSubtask(
                 typing = a.adding == slot.root,
@@ -350,11 +352,6 @@ private fun BoxedRow(a: RowActions, look: RowLook, slot: TaskSlot, modifier: Mod
         }
     }
 }
-
-/** In views that mix lists each row has its own stripe, and moves with it when swiped. */
-private fun Modifier.ownStripe(color: Color, faded: Boolean): Modifier = this
-    .drawStripe(color.copy(alpha = if (faded) 0.45f else 1f), start = 8.dp, inset = 7.dp, round = true)
-    .padding(start = 10.dp)
 
 // ---- The main screen ----
 
@@ -397,7 +394,7 @@ private fun MainList(
                 val open = drag.shown(s)
                 if (open.isEmpty()) {
                     item(key = "empty-${l.id}", contentType = "empty") {
-                        CardRow(l, last = true, Modifier.animateItem()) {
+                        CardRow(last = true, Modifier.animateItem()) {
                             Text(stringResource(R.string.all_done), fontSize = 15.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 15.dp, top = 14.dp, bottom = 14.dp))
                         }
                     }
@@ -407,17 +404,19 @@ private fun MainList(
                 val movable = mine && l.writable
                 itemsIndexed(slots, key = { _, x -> x.item?.row?.id ?: "add-${x.root}" }, contentType = { _, x -> if (x.item == null) "add" else "task" }) { i, slot ->
                     val item = slot.item
+                    val stripe = listStripe(l, c.surfaceContainerLow)
                     if (item == null) {
-                        CardRow(l, last = i == slots.lastIndex, Modifier.animateItem()) { BoxedRow(a, look, slot) }
+                        CardRow(last = i == slots.lastIndex, Modifier.animateItem()) { TreeRow(a, look, slot, stripe, c.surfaceContainerLow) }
                         return@itemsIndexed
                     }
                     ReorderableItem(drag.reorder, key = item.row.id, enabled = movable && drag.canMove(item.row.id)) { dragging ->
                         // The swipe lies around the drag: once a held task moves, its drag has the finger.
                         val held = if (movable && !item.row.done) with(drag) { dragged(item) } else Modifier
                         val steps = if (movable && !item.row.done) drag.moveActions(item.row.id) else emptyList()
-                        CardRow(l, last = i == slots.lastIndex, lifted = dragging) {
-                            if (slot.inBox) BoxedRow(a, look, slot, held, swipe = !dragging, moves = steps)
-                            else TaskRowIn(a, look, item, if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow, held, swipe = !dragging, moves = steps)
+                        val back = if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow
+                        CardRow(last = i == slots.lastIndex, lifted = dragging) {
+                            if (slot.inTree) TreeRow(a, look, slot, stripe, back, held, swipe = !dragging, moves = steps)
+                            else TaskRowIn(a, look, item, back, held, strip = stripe, opens = slot.opens, swipe = !dragging, moves = steps)
                         }
                     }
                 }
@@ -538,14 +537,14 @@ private fun ListHeader(
     val viewOnly = stringResource(R.string.list_read_only)
     val spoken = listOfNotNull(name, count, viewOnly.takeIf { !l.writable }).joinToString(", ")
     Row(
-        Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().liftedCard(dragging, shape).background(band).drawStripe(stripe)
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().liftedCard(dragging, shape).background(band)
             .heightIn(min = 52.dp).then(modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Button, onClickLabel = stringResource(R.string.open_list_page), onClick = onOpen)
                 .semantics(mergeDescendants = true) { contentDescription = spoken; customActions = moves; heading() }
-                .padding(start = 17.dp),
+                .padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -571,15 +570,15 @@ private fun ListHeader(
     }
 }
 
-/** A row of a list's card: the list's stripe at the left (it stays while the row is swiped), round corners at the end. */
+/** A row of a list's card, with round corners at the end. */
 @Composable
-private fun CardRow(list: TaskListEntity, last: Boolean, modifier: Modifier = Modifier, lifted: Boolean = false, content: @Composable () -> Unit) {
+private fun CardRow(last: Boolean, modifier: Modifier = Modifier, lifted: Boolean = false, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
     val bottom = if (last) 16.dp else 0.dp
     val shape = if (lifted) RoundedCornerShape(12.dp) else RoundedCornerShape(bottomStart = bottom, bottomEnd = bottom)
     Box(
         modifier.padding(horizontal = 12.dp).fillMaxWidth().liftedCard(lifted, shape).background(c.surfaceContainerLow)
-            .drawStripe(listStripe(list, c.surfaceContainerLow)).padding(start = 5.dp, bottom = if (last && !lifted) 4.dp else 0.dp),
+            .padding(bottom = if (last && !lifted) 4.dp else 0.dp),
     ) { content() }
 }
 
@@ -601,7 +600,8 @@ private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown:
     }
     if (!open) return
     items(items.take(shown), key = { "done-${it.row.id}" }, contentType = { "done" }) { item ->
-        Box(Modifier.animateItem()) { TaskRowIn(a, look, item, MaterialTheme.colorScheme.background, list = a.lists[item.row.listId], faded = true) }
+        val list = a.lists[item.row.listId]
+        Box(Modifier.animateItem()) { TaskRowIn(a, look, item, MaterialTheme.colorScheme.background, list = list, strip = listStripe(list), faded = true) }
     }
     if (items.size > shown) item(key = "more") {
         Text(
@@ -674,13 +674,14 @@ private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowAct
                 if (page != TasksPage.OVERDUE) item(key = "h-${s.group}") { DateHeading(s, ui, look.words) }
                 items(
                     TaskViews.slots(s.items) { a.lists[it.listId]?.writable != false },
-                    key = { if (it.inBox) "${it.root}-${it.item?.row?.id ?: "add"}" else it.root },
-                    contentType = { if (it.inBox) "boxed" else "task" },
+                    key = { if (it.inTree) "${it.root}-${it.item?.row?.id ?: "add"}" else it.root },
+                    contentType = { if (it.inTree) "tree" else "task" },
                 ) { slot ->
                     Box(Modifier.animateItem()) {
                         val item = slot.item
-                        if (slot.inBox || item == null) Box(Modifier.padding(start = 10.dp)) { BoxedRow(a, look, slot) }
-                        else TaskRowIn(a, look, item, c.background, list = a.lists[item.row.listId], label = filter.lists.size != 1, dateGroup = s.group)
+                        val list = a.lists[slot.addTo?.listId ?: item?.row?.listId]
+                        if (slot.inTree || item == null) TreeRow(a, look, slot, listStripe(list), c.background)
+                        else TaskRowIn(a, look, item, c.background, list = list, strip = listStripe(list), opens = slot.opens, label = filter.lists.size != 1, dateGroup = s.group)
                     }
                 }
             }

@@ -34,7 +34,7 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_wallpaper">Colours from wallpaper</string>
     <string name="app_icon">App icon</string>
-    <string name="app_icon_help">Shown on your home screen and in notifications.</string>
+    <string name="app_icon_help">Shown on your home screen and inside the app.</string>
     <string name="app_icon_purple">Purple</string>
     <string name="app_icon_pink">Pink</string>
     <string name="app_icon_teal">Teal</string>

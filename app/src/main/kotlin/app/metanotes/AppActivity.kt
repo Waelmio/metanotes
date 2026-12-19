@@ -1,5 +1,6 @@
 package app.metanotes
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +59,10 @@ class AppActivity : ComponentActivity() {
             }
             // The next launch screen shows the logo in this icon's colour (Android remembers it).
             if (Build.VERSION.SDK_INT >= 31) LaunchedEffect(icon) { icon?.let { splashScreen.setSplashScreenTheme(it.launchTheme) } }
+            // The recent apps show it too, not the app's first one.
+            if (Build.VERSION.SDK_INT >= 33) LaunchedEffect(icon) {
+                icon?.let { setTaskDescription(ActivityManager.TaskDescription.Builder().setIcon(it.launcher).build()) }
+            }
             MetanotesTheme(darkTheme = dark, dynamicColor = wallpaper) {
                 CompositionLocalProvider(LocalAppIcon provides icon) {
                     AppNavigation(

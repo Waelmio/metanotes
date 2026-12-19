@@ -1,14 +1,18 @@
 package app.metanotes.data
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
 import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+import app.metanotes.AppActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
@@ -19,10 +23,31 @@ import kotlinx.coroutines.flow.first
 class AppIcons @Inject constructor(@param:ApplicationContext private val context: Context, private val settings: AppSettings) {
     private val packages: PackageManager = context.packageManager
 
-    /** The icon chosen in Settings becomes the phone's. */
+    /**
+     * The icon chosen in Settings becomes the phone's. Android closes the app's window if it was opened through an
+     * entrance that is turned off: then the app is opened in a new window first, which belongs to no entrance.
+     */
     suspend fun choose(icon: AppIcon) {
         settings.setAppIcon(icon)
+        if (!isOn(icon) && openedThroughEntrance()) {
+            turn(icon, true)
+            context.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, AppActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+            )
+            // Android takes the old window away itself; the new one is to be in front of it by then.
+            delay(1_000)
+        }
         show(icon)
+    }
+
+    private fun openedThroughEntrance(): Boolean {
+        val entrances = AppIcon.entries.map { it.entrance }
+        return context.getSystemService(ActivityManager::class.java).appTasks.any { task ->
+            // A window that was closed this moment is no longer there to ask.
+            val opened = runCatching { task.taskInfo }.getOrNull()
+            (opened?.origActivity ?: opened?.baseIntent?.component)?.className in entrances
+        }
     }
 
     /** When the app starts: the phone's icon is the one saved. */

@@ -214,6 +214,10 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun addReminderAt(at: java.time.Instant) = addAlarm(VTodo.Trigger.Absolute(at))
 
     private fun addAlarm(trigger: VTodo.Trigger) {
+        // A reminder the task already has (the same moment, however written) isn't added twice.
+        val v = ui.value.v
+        val allDayTime = allDayMinute.value.let { java.time.LocalTime.of(it / 60, it % 60) }
+        if (v != null && app.metanotes.backend.ical.Reminders.has(v, trigger, java.time.ZoneId.systemDefault(), allDayTime)) return
         if (isNew) {
             change { ICalEdit.addAlarm(it, trigger, ui.value.task?.summary.orEmpty()) }
             return

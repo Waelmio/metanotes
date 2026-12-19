@@ -56,7 +56,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.metanotes.R
 import app.metanotes.backend.ical.AlarmTimes
 import app.metanotes.backend.ical.Reminders
-import app.metanotes.backend.ical.TaskTime
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.tasks.TaskFields
 import app.metanotes.ui.theme.LocalExtraColors
@@ -143,12 +142,10 @@ fun ReminderSheet(v: VTodo, allDayMinute: Int, vm: TaskDetailViewModel, onDismis
                 }
             }
             Text(stringResource(R.string.reminders_add), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
-            if (due != null) {
-                for (p in Reminders.Preset.entries) {
-                    // Without a due time, "1 day before" already rings at the time for all-day tasks.
-                    if (p == Reminders.Preset.DAY_BEFORE && due is TaskTime.Day) continue
-                    Option(if (p < Reminders.Preset.DAY_BEFORE) R.drawable.ic_clock else R.drawable.ic_calendar, presetName(p, use24h)) { vm.addReminder(p); added() }
-                }
+            // The ready-made choices the task doesn't have yet; removing a reminder brings its choice back.
+            val allDayTime = LocalTime.of(allDayMinute / 60, allDayMinute % 60)
+            for (p in Reminders.offered(v, zone, LocalTime.of(9, 0), allDayTime)) {
+                Option(if (p < Reminders.Preset.DAY_BEFORE) R.drawable.ic_clock else R.drawable.ic_calendar, presetName(p, use24h)) { vm.addReminder(p); added() }
             }
             Option(R.drawable.ic_calendar, stringResource(R.string.reminder_pick)) { pick = "day" }
 

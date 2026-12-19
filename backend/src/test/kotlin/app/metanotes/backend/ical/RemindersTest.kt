@@ -118,4 +118,46 @@ class RemindersTest {
         val p = Reminders.plan(listOf(Reminders.Item(1, a, 0, null)), ms("2026-12-14T12:00:00Z"), paris, LocalTime.of(7, 30))
         assertEquals(ms("2026-12-15T06:30:00Z"), p.next)
     }
+
+    @Test fun theSheetOffersOnlyWhatTheTaskHasNot() {
+        val due = "DUE;TZID=Europe/Paris:20261214T180000"
+        val all = Reminders.Preset.entries
+        assertEquals(all, Reminders.offered(task(due), paris, nine, nine))
+        // "1 hour before", once written relative to the due date and once as the same fixed moment (17:00 in Paris).
+        val relative = task(due, "TRIGGER;RELATED=END:-PT1H")
+        val fixed = task(due, "TRIGGER;VALUE=DATE-TIME:20261214T160000Z")
+        assertEquals(all - Reminders.Preset.HOUR_1, Reminders.offered(relative, paris, nine, nine))
+        assertEquals(all - Reminders.Preset.HOUR_1, Reminders.offered(fixed, paris, nine, nine))
+        // "Day before 9:00" is 33 hours before; "1 day before" is the same time the day before.
+        val dayBefore = task(due, "TRIGGER;RELATED=END:-PT33H", "TRIGGER;RELATED=END:-P1D")
+        assertEquals(all - Reminders.Preset.DAY_BEFORE - Reminders.Preset.DAY_1, Reminders.offered(dayBefore, paris, nine, nine))
+        // A reminder that isn't shown or sounded (an e-mail) doesn't count.
+        val mail = VTodo.parse(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VTODO\r\nUID:a\r\nSUMMARY:T\r\n$due\r\n" +
+                "BEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER;RELATED=END:-PT1H\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+            paris,
+        )!!
+        assertEquals(all, Reminders.offered(mail, paris, nine, nine))
+        // Every choice set: none is offered (the sheet then shows only "Pick a date and time").
+        val timed = task(due).due!!
+        val full = all.fold(ICalEdit.due(ICalEdit.newTask("T", Instant.EPOCH, "u"), timed)) { ics, p ->
+            ICalEdit.addAlarm(ics, Reminders.trigger(p, timed, paris, nine), "T")
+        }.let { VTodo.parse(it, paris)!! }
+        assertEquals(emptyList<Reminders.Preset>(), Reminders.offered(full, paris, nine, nine))
+        // No due date: no ready-made choice.
+        assertEquals(emptyList<Reminders.Preset>(), Reminders.offered(task(null), paris, nine, nine))
+    }
+
+    @Test fun aReminderAtTheSameMomentIsAlreadyThere() {
+        val due = "DUE;TZID=Europe/Paris:20261214T180000"
+        val v = task(due, "TRIGGER;RELATED=END:-PT15M")
+        assertEquals(true, Reminders.has(v, VTodo.Trigger.Absolute(Instant.parse("2026-12-14T16:45:00Z")), paris, nine))
+        assertEquals(true, Reminders.has(v, VTodo.Trigger.Absolute(Instant.parse("2026-12-14T16:45:30Z")), paris, nine))
+        assertEquals(false, Reminders.has(v, VTodo.Trigger.Absolute(Instant.parse("2026-12-14T16:46:00Z")), paris, nine))
+        assertEquals(false, Reminders.has(v, VTodo.Trigger.Relative(Duration.ofMinutes(-30), relatedToEnd = true), paris, nine))
+        // A date without a time: "At due time" rings at the all-day time, so a fixed 9:00 on that day is the same.
+        val allDay = task("DUE;VALUE=DATE:20261214", "TRIGGER;RELATED=END:PT0S")
+        assertEquals(true, Reminders.has(allDay, VTodo.Trigger.Absolute(Instant.parse("2026-12-14T08:00:00Z")), paris, nine))
+        assertEquals(false, Reminders.offered(allDay, paris, nine, nine).contains(Reminders.Preset.AT_DUE))
+    }
 }

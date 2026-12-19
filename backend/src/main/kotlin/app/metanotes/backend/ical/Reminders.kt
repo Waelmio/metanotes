@@ -4,6 +4,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * The reminder sheet's choices (choice 17) and the plan of what rings when (choice 18). Pure, so the PC tests
@@ -56,6 +57,27 @@ object Reminders {
             .distinct()
             .filter { t -> v.rrule != null || AlarmTimes.ringAt(VTodo.Alarm(0, "DISPLAY", t), v, phoneZone, allDayTime)?.isAfter(now) == true }
             .fold(ics) { text, t -> ICalEdit.addAlarm(text, t, v.summary) }
+    }
+
+    /**
+     * Whether [v] already has a reminder that rings when [t] would, to the minute: the same reminder, however it is
+     * written (relative to the due date or the start, or at a fixed moment).
+     */
+    fun has(v: VTodo, t: VTodo.Trigger, phoneZone: ZoneId, allDayTime: LocalTime): Boolean {
+        fun minute(a: VTodo.Alarm) = AlarmTimes.ringAt(a, v, phoneZone, allDayTime)?.truncatedTo(ChronoUnit.MINUTES)
+        val at = minute(VTodo.Alarm(0, "DISPLAY", t)) ?: return false
+        return v.alarms.any { a -> (a.action.equals("DISPLAY", true) || a.action.equals("AUDIO", true)) && minute(a) == at }
+    }
+
+    /**
+     * The ready-made choices the reminder sheet offers for [v]: none without a due date, and none that [v] already
+     * has ([has]). "Day before" is left out for a date without a time: "1 day before" rings then already.
+     */
+    fun offered(v: VTodo, phoneZone: ZoneId, dayBeforeAt: LocalTime, allDayTime: LocalTime): List<Preset> {
+        val due = v.due ?: return emptyList()
+        return Preset.entries.filter { p ->
+            !(p == Preset.DAY_BEFORE && due is TaskTime.Day) && !has(v, trigger(p, due, phoneZone, dayBeforeAt, allDayTime), phoneZone, allDayTime)
+        }
     }
 
     /** Alarms the phone rings: shown or sounded, with a time it can work out. Others are kept but not rung. */

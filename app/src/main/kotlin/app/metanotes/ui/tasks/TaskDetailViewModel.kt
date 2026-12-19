@@ -207,7 +207,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     /** A reminder from the sheet (choice 17). One set for a time already past is not rung. */
     fun addReminder(p: app.metanotes.backend.ical.Reminders.Preset) {
         val due = ui.value.v?.due ?: return
-        val trigger = app.metanotes.backend.ical.Reminders.trigger(p, due, java.time.ZoneId.systemDefault(), java.time.LocalTime.of(9, 0), allDayMinute.value.let { java.time.LocalTime.of(it / 60, it % 60) })
+        val trigger = app.metanotes.backend.ical.Reminders.trigger(p, due, java.time.ZoneId.systemDefault(), allDayMinute.value.let { java.time.LocalTime.of(it / 60, it % 60) })
         addAlarm(trigger)
     }
 

@@ -16,9 +16,10 @@ object Reminders {
 
     /**
      * The trigger written for [p]: always relative to the due date, so it moves with it. "N days before" is the same
-     * time of day as the due time, or [allDayTime] for a date without a time.
+     * time of day as the due time, or [allDayTime] for a date without a time. "Day before" rings at [allDayTime]
+     * (Settings → All-day reminder time) the day before.
      */
-    fun trigger(p: Preset, due: TaskTime, phoneZone: ZoneId, dayBeforeAt: LocalTime, allDayTime: LocalTime = dayBeforeAt): VTodo.Trigger.Relative {
+    fun trigger(p: Preset, due: TaskTime, phoneZone: ZoneId, allDayTime: LocalTime): VTodo.Trigger.Relative {
         fun days(n: Long) = Duration.ofDays(-n).plusSeconds(if (due is TaskTime.Day) allDayTime.toSecondOfDay().toLong() else 0)
         val offset = when (p) {
             Preset.DAY_1 -> days(1)
@@ -30,10 +31,10 @@ object Reminders {
             Preset.HOUR_1 -> Duration.ofHours(-1)
             Preset.DAY_BEFORE -> when (due) {
                 // Midnight of the due day minus 15 hours is 9:00 the day before.
-                is TaskTime.Day -> Duration.ofDays(-1).plus(Duration.ofSeconds(dayBeforeAt.toSecondOfDay().toLong()))
+                is TaskTime.Day -> Duration.ofDays(-1).plus(Duration.ofSeconds(allDayTime.toSecondOfDay().toLong()))
                 is TaskTime.At -> {
                     val at = due.instant(phoneZone)
-                    val target = at.atZone(phoneZone).toLocalDate().minusDays(1).atTime(dayBeforeAt).atZone(phoneZone).toInstant()
+                    val target = at.atZone(phoneZone).toLocalDate().minusDays(1).atTime(allDayTime).atZone(phoneZone).toInstant()
                     Duration.between(at, target)
                 }
             }
@@ -53,7 +54,7 @@ object Reminders {
         if (presets.isEmpty() || v.alarms.isNotEmpty()) return ics
         return presets.sorted()
             .map { p -> if (due is TaskTime.Day && (p == Preset.MINUTES_15 || p == Preset.HOUR_1)) Preset.AT_DUE else p }
-            .map { p -> trigger(p, due, phoneZone, LocalTime.of(9, 0), allDayTime) }
+            .map { p -> trigger(p, due, phoneZone, allDayTime) }
             .distinct()
             .filter { t -> v.rrule != null || AlarmTimes.ringAt(VTodo.Alarm(0, "DISPLAY", t), v, phoneZone, allDayTime)?.isAfter(now) == true }
             .fold(ics) { text, t -> ICalEdit.addAlarm(text, t, v.summary) }
@@ -73,10 +74,10 @@ object Reminders {
      * The ready-made choices the reminder sheet offers for [v]: none without a due date, and none that [v] already
      * has ([has]). "Day before" is left out for a date without a time: "1 day before" rings then already.
      */
-    fun offered(v: VTodo, phoneZone: ZoneId, dayBeforeAt: LocalTime, allDayTime: LocalTime): List<Preset> {
+    fun offered(v: VTodo, phoneZone: ZoneId, allDayTime: LocalTime): List<Preset> {
         val due = v.due ?: return emptyList()
         return Preset.entries.filter { p ->
-            !(p == Preset.DAY_BEFORE && due is TaskTime.Day) && !has(v, trigger(p, due, phoneZone, dayBeforeAt, allDayTime), phoneZone, allDayTime)
+            !(p == Preset.DAY_BEFORE && due is TaskTime.Day) && !has(v, trigger(p, due, phoneZone, allDayTime), phoneZone, allDayTime)
         }
     }
 

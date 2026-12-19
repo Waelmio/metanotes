@@ -144,8 +144,8 @@ fun ReminderSheet(v: VTodo, allDayMinute: Int, vm: TaskDetailViewModel, onDismis
             Text(stringResource(R.string.reminders_add), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
             // The ready-made choices the task doesn't have yet; removing a reminder brings its choice back.
             val allDayTime = LocalTime.of(allDayMinute / 60, allDayMinute % 60)
-            for (p in Reminders.offered(v, zone, LocalTime.of(9, 0), allDayTime)) {
-                Option(if (p < Reminders.Preset.DAY_BEFORE) R.drawable.ic_clock else R.drawable.ic_calendar, presetName(p, use24h)) { vm.addReminder(p); added() }
+            for (p in Reminders.offered(v, zone, allDayTime)) {
+                Option(if (p < Reminders.Preset.DAY_BEFORE) R.drawable.ic_clock else R.drawable.ic_calendar, presetName(p, use24h, allDayMinute)) { vm.addReminder(p); added() }
             }
             Option(R.drawable.ic_calendar, stringResource(R.string.reminder_pick)) { pick = "day" }
 
@@ -187,13 +187,13 @@ fun ReminderSheet(v: VTodo, allDayMinute: Int, vm: TaskDetailViewModel, onDismis
     }
 }
 
-/** A reminder choice in words, for the sheet and Settings → Default reminders. */
+/** A reminder choice in words, for the sheet and Settings → Default reminders; "Day before" at [allDayMinute]. */
 @Composable
-internal fun presetName(p: Reminders.Preset, use24h: Boolean): String = when (p) {
+internal fun presetName(p: Reminders.Preset, use24h: Boolean, allDayMinute: Int): String = when (p) {
     Reminders.Preset.AT_DUE -> stringResource(R.string.reminder_at_due)
     Reminders.Preset.MINUTES_15 -> stringResource(R.string.reminder_15_min)
     Reminders.Preset.HOUR_1 -> stringResource(R.string.reminder_1_hour)
-    Reminders.Preset.DAY_BEFORE -> stringResource(R.string.reminder_day_before, timeText(9 * 60, use24h))
+    Reminders.Preset.DAY_BEFORE -> stringResource(R.string.reminder_day_before, timeText(allDayMinute, use24h))
     Reminders.Preset.DAY_1 -> stringResource(R.string.reminder_1_day)
     Reminders.Preset.DAYS_3 -> stringResource(R.string.reminder_3_days)
     Reminders.Preset.WEEK_1 -> stringResource(R.string.reminder_1_week)

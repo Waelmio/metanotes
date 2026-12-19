@@ -178,7 +178,7 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
         Value(
             when (defaults.size) {
                 0 -> stringResource(R.string.setting_default_reminders_none)
-                1 -> app.metanotes.ui.tasks.presetName(defaults.single(), use24h)
+                1 -> app.metanotes.ui.tasks.presetName(defaults.single(), use24h, allDay)
                 else -> pluralStringResource(R.plurals.setting_default_reminders_count, defaults.size, defaults.size)
             },
         )
@@ -217,7 +217,7 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
     }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumed++ }
     when (dialog) {
-        "reminders" -> DefaultRemindersDialog(defaults, use24h, onDismiss = { dialog = null }) { chosen ->
+        "reminders" -> DefaultRemindersDialog(defaults, use24h, allDay, onDismiss = { dialog = null }) { chosen ->
             vm.setDefaultReminders(chosen)
             dialog = null
             // Reminders need Android's permission (choice 20): asked here, as these come without the reminder sheet.
@@ -269,7 +269,7 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
 
 /** Settings → Default reminders: any number of them, or none. */
 @Composable
-private fun DefaultRemindersDialog(chosen: Set<Reminders.Preset>, use24h: Boolean, onDismiss: () -> Unit, onSave: (Set<Reminders.Preset>) -> Unit) {
+private fun DefaultRemindersDialog(chosen: Set<Reminders.Preset>, use24h: Boolean, allDayMinute: Int, onDismiss: () -> Unit, onSave: (Set<Reminders.Preset>) -> Unit) {
     var names by rememberSaveable { mutableStateOf(chosen.map { it.name }) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -285,7 +285,7 @@ private fun DefaultRemindersDialog(chosen: Set<Reminders.Preset>, use24h: Boolea
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked = on, onCheckedChange = null)
-                        Text(app.metanotes.ui.tasks.presetName(p, use24h), fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp))
+                        Text(app.metanotes.ui.tasks.presetName(p, use24h, allDayMinute), fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }

@@ -461,6 +461,15 @@ interface TaskDao {
     )
     fun observeDueCount(accountId: Long, today: Long): Flow<Int>
 
+    /** The same tasks as [observeDueCount], their titles, the longest late first: the summary notification. */
+    @Query(
+        """SELECT summary FROM tasks WHERE accountId = :accountId AND state != 'DELETED' AND done = 0
+           AND dueDay IS NOT NULL AND dueDay <= :today
+           AND listId NOT IN (SELECT id FROM task_lists WHERE hidden = 1)
+           ORDER BY dueDay, id""",
+    )
+    fun observeDueTitles(accountId: Long, today: Long): Flow<List<String>>
+
     @Query("SELECT * FROM tasks WHERE id = :id")
     fun observe(id: Long): Flow<TaskEntity?>
 

@@ -438,14 +438,14 @@ internal fun Segmented(options: List<String>, selected: Int, wide: Boolean = fal
 
 /** A list of choices in a dialog; choosing one closes it. */
 @Composable
-internal fun ChoiceDialog(title: String, options: List<String>, selected: Int, help: String? = null, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
+internal fun ChoiceDialog(title: String, options: List<String>, selected: Int, help: String? = null, helps: List<String>? = null, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
                 options.forEachIndexed { i, label ->
-                    Choice(label, i == selected, true) {
+                    Choice(label, i == selected, true, helps?.getOrNull(i)) {
                         onChoose(i)
                         onDismiss()
                     }
@@ -541,12 +541,17 @@ private fun LogoutDialog(state: LogoutState, account: AccountEntity?, waiting: I
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun Choice(label: String, selected: Boolean, enabled: Boolean, help: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (help == null) Alignment.CenterVertically else Alignment.Top,
     ) {
         RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Text(label, modifier = Modifier.padding(start = 8.dp))
+        // [help]: a short line under the choice, saying what it does.
+        if (help == null) Text(label, modifier = Modifier.padding(start = 8.dp))
+        else Column(Modifier.padding(start = 8.dp, top = 2.dp)) {
+            Text(label)
+            Text(help, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        }
     }
 }

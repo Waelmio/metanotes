@@ -27,6 +27,9 @@ class MainActivity : ComponentActivity() {
     /** A task to open, from a reminder notification (tapped, or its Later…). */
     private val openTask = mutableStateOf<OpenTask?>(null)
 
+    /** The Tasks tab is to be shown, from the summary notification. */
+    private val openTasksTab = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -49,7 +52,10 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             MetanotesTheme(darkTheme = dark, dynamicColor = wallpaper) {
-                AppNavigation(openTask = openTask.value, onTaskOpened = { openTask.value = null })
+                AppNavigation(
+                    openTask = openTask.value, onTaskOpened = { openTask.value = null },
+                    openTasksTab = openTasksTab.value, onTasksTabOpened = { openTasksTab.value = false },
+                )
             }
         }
     }
@@ -64,6 +70,7 @@ class MainActivity : ComponentActivity() {
         val open = intent.getLongExtra(EXTRA_OPEN_TASK, -1L)
         val later = intent.getLongExtra(EXTRA_LATER_TASK, -1L)
         val done = intent.getLongExtra(EXTRA_DONE_TASK, -1L)
+        if (intent.getBooleanExtra(EXTRA_OPEN_TASKS_TAB, false)) openTasksTab.value = true
         when {
             done >= 0 -> openTask.value = OpenTask(done, later = false, tick = true)
             later >= 0 -> openTask.value = OpenTask(later, later = true)
@@ -72,12 +79,14 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_OPEN_TASK)
         intent.removeExtra(EXTRA_LATER_TASK)
         intent.removeExtra(EXTRA_DONE_TASK)
+        intent.removeExtra(EXTRA_OPEN_TASKS_TAB)
     }
 
     companion object {
         const val EXTRA_OPEN_TASK = "app.metanotes.open_task"
         const val EXTRA_LATER_TASK = "app.metanotes.later_task"
         const val EXTRA_DONE_TASK = "app.metanotes.done_task"
+        const val EXTRA_OPEN_TASKS_TAB = "app.metanotes.open_tasks_tab"
 
         // The same see-through bars Android's edge-to-edge uses by default.
         private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)

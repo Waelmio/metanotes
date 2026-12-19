@@ -14,6 +14,7 @@ import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
 import app.metanotes.data.DefaultReminders
 import app.metanotes.data.NotesRepository
+import app.metanotes.data.OverdueTasks
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.TimeZoneSource
 import app.metanotes.data.db.NotesDatabase
@@ -68,6 +69,8 @@ class ReminderSchedulerTest {
         repo = TasksRepository(db, clock, zone = TimeZoneSource { zone })
         storeFile = File(context.cacheDir, "reminder-test-${System.nanoTime()}.preferences_pb")
         settings = AppSettings(PreferenceDataStoreFactory.create(scope = scope) { storeFile })
+        // These tests were written for "Remind once" (the default before "Overdue tasks"); some choose another.
+        settings.setOverdueTasks(OverdueTasks.REMIND_ONCE)
         notifier = ReminderNotifier(context)
         scheduler = ReminderScheduler(context, db, settings, notifier, repo, clock, TimeZoneSource { zone }, scope)
         val account = NotesRepository(db, clock).createLocalAccount()
@@ -225,7 +228,7 @@ class ReminderSchedulerTest {
         Thread.sleep(300)
         assertTrue(id !in onScreen())
         // Turned on now: what was swiped away stays away; nothing is showing to keep.
-        scheduler.setKeepReminding(true)
+        scheduler.setOverdueTasks(OverdueTasks.KEEP_REMINDING)
         Thread.sleep(300)
         assertTrue(onScreen().isEmpty())
         assertNull(db.tasks().get(id)!!.remindingFor)
@@ -233,7 +236,7 @@ class ReminderSchedulerTest {
 
     @Test
     fun aKeptReminderComesBackUntilDealtWith() = runTest {
-        settings.setKeepReminding(true)
+        settings.setOverdueTasks(OverdueTasks.KEEP_REMINDING)
         val ticked = task("Ticked", Instant.parse("2026-12-14T16:30:00Z"))
         val snoozed = task("Snoozed", Instant.parse("2026-12-14T16:30:00Z"))
         val later = task("Moved", Instant.parse("2026-12-14T16:30:00Z"))
@@ -280,7 +283,7 @@ class ReminderSchedulerTest {
         scheduler.run()
         assertTrue(await { id in onScreen() })
         // Turned on while it shows: kept from now on.
-        scheduler.setKeepReminding(true)
+        scheduler.setOverdueTasks(OverdueTasks.KEEP_REMINDING)
         swipe(id)
         assertTrue(await { id in onScreen() })
         // Deleted: gone; Undo: back.
@@ -291,12 +294,12 @@ class ReminderSchedulerTest {
         scheduler.run()
         assertTrue(await { id in onScreen() })
         // Turned off: gone, and it stays gone.
-        scheduler.setKeepReminding(false)
+        scheduler.setOverdueTasks(OverdueTasks.REMIND_ONCE)
         assertTrue(await { onScreen().isEmpty() })
         assertNull(db.tasks().get(id)!!.remindingFor)
         // Hidden: gone, and not back when shown again, as it had rung.
         now = at("2026-12-14T18:00:00Z")
-        settings.setKeepReminding(true)
+        settings.setOverdueTasks(OverdueTasks.KEEP_REMINDING)
         scheduler.snooze(id, now)
         assertTrue(await { id in onScreen() })
         db.taskLists().setHidden(listId, true)
@@ -316,6 +319,8 @@ class ReminderSchedulerTest {
     /** A notification can't ask: with open subtasks its Done opens the app, also when they change while it shows. */
     @Test
     fun doneAsksWhileThereAreOpenSubtasks() = runTest {
+        // Android drops updates of a notification past about 5 a second, and the tests before posted many.
+        Thread.sleep(1500)
         val id = task("Trip", Instant.parse("2026-12-14T16:30:00Z"))
         now = Instant.parse("2026-12-14T16:30:00Z").toEpochMilli()
         scheduler.run()

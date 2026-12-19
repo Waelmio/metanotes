@@ -259,6 +259,16 @@
     <!-- Reminders (Step 6) -->
     <string name="reminders_channel">Reminders</string>
     <string name="reminders_channel_text">Task reminders, rung by this phone, also offline.</string>
+    <string name="overdue_channel">Tasks due</string>
+    <string name="overdue_channel_text">One quiet notification with the number of tasks due today or overdue (Settings › Overdue tasks › Summary notification).</string>
+    <plurals name="overdue_summary_title">
+        <item quantity="one">%d task due today or overdue</item>
+        <item quantity="other">%d tasks due today or overdue</item>
+    </plurals>
+    <plurals name="overdue_summary_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
     <string name="reminder_due">Due %1$s</string>
     <string name="reminder_subtasks_open">%1$d of %2$d subtasks open</string>
     <string name="reminder_done">Done</string>
@@ -301,8 +311,13 @@
     <string name="setting_on">On</string>
     <string name="setting_off">Off</string>
     <string name="setting_allowed">Allowed</string>
-    <string name="setting_keep_reminding">Keep reminding</string>
-    <string name="setting_keep_reminding_help">A reminder you swipe away comes back, without sound, until you tick the task or snooze it.</string>
+    <string name="setting_overdue">Overdue tasks</string>
+    <string name="setting_overdue_once">Remind once</string>
+    <string name="setting_overdue_once_help">A reminder rings at its time. Swiped away, it stays away.</string>
+    <string name="setting_overdue_keep">Keep reminding</string>
+    <string name="setting_overdue_keep_help">A reminder you swipe away comes back, without sound, until you tick the task or snooze it.</string>
+    <string name="setting_overdue_summary">Summary notification</string>
+    <string name="setting_overdue_summary_help">Reminders ring once. One quiet notification also counts the tasks due today or overdue, with or without a reminder.</string>
     <string name="setting_not_allowed">Off: may ring up to 10 minutes late</string>
 
     <!-- Manage lists (Phase 4) -->

@@ -36,6 +36,7 @@ import androidx.lifecycle.viewModelScope
 import app.metanotes.R
 import app.metanotes.backend.ical.Reminders
 import app.metanotes.data.AppSettings
+import app.metanotes.data.OverdueTasks
 import app.metanotes.data.PriorityLook
 import app.metanotes.data.QuickAddSuggestions
 import app.metanotes.data.TasksRepository
@@ -82,8 +83,8 @@ class TasksSettingsViewModel @Inject constructor(
     fun setAllDayMinute(m: Int) = viewModelScope.launch { settings.setAllDayReminderMinute(m) }
     val defaultReminders: StateFlow<Set<Reminders.Preset>> = settings.defaultReminders.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     fun setDefaultReminders(p: Set<Reminders.Preset>) = viewModelScope.launch { settings.setDefaultReminders(p) }
-    val keepReminding: StateFlow<Boolean> = settings.keepReminding.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    fun setKeepReminding(on: Boolean) = appScope.launch { reminders.setKeepReminding(on) }
+    val overdueTasks: StateFlow<OverdueTasks> = settings.overdueTasks.stateIn(viewModelScope, SharingStarted.Eagerly, OverdueTasks.KEEP_REMINDING)
+    fun setOverdueTasks(choice: OverdueTasks) = appScope.launch { reminders.setOverdueTasks(choice) }
     val suggestions: StateFlow<QuickAddSuggestions> = settings.quickAddSuggestions.stateIn(viewModelScope, SharingStarted.Eagerly, QuickAddSuggestions.ROW)
     fun setSuggestions(s: QuickAddSuggestions) = viewModelScope.launch { settings.setQuickAddSuggestions(s) }
     val priorityLook: StateFlow<PriorityLook> = settings.priorityLook.stateIn(viewModelScope, SharingStarted.Eagerly, PriorityLook.LABEL)
@@ -186,10 +187,10 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
         Label(stringResource(R.string.setting_all_day_time), null, Modifier.weight(1f))
         Value(app.metanotes.ui.tasks.timeText(allDay, use24h))
     }
-    val keepReminding by vm.keepReminding.collectAsStateWithLifecycle()
-    SettingRow(onClick = { vm.setKeepReminding(!keepReminding) }, role = androidx.compose.ui.semantics.Role.Switch) {
-        Label(stringResource(R.string.setting_keep_reminding), stringResource(R.string.setting_keep_reminding_help), Modifier.weight(1f).padding(end = 16.dp))
-        androidx.compose.material3.Switch(checked = keepReminding, onCheckedChange = null)
+    val overdue by vm.overdueTasks.collectAsStateWithLifecycle()
+    SettingRow(onClick = { dialog = "overdue" }) {
+        Label(stringResource(R.string.setting_overdue), null, Modifier.weight(1f).padding(end = 12.dp))
+        Value(overdueName(overdue))
     }
     SettingRow(onClick = {
         context.startActivity(
@@ -227,6 +228,17 @@ fun TasksSettingsSection(account: AccountEntity, vm: TasksSettingsViewModel = hi
             onPick = { vm.setAllDayMinute(it); dialog = null },
             dismissText = R.string.cancel,
         )
+        "overdue" -> ChoiceDialog(
+            stringResource(R.string.setting_overdue),
+            OverdueTasks.entries.map { overdueName(it) },
+            overdue.ordinal,
+            helps = OverdueTasks.entries.map { overdueHelp(it) },
+            onDismiss = { dialog = null },
+        ) {
+            val choice = OverdueTasks.entries[it]
+            vm.setOverdueTasks(choice)
+            if (choice == OverdueTasks.SUMMARY && !notificationsOn && android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         "suggestions" -> ChoiceDialog(
             stringResource(R.string.setting_suggestions),
             QuickAddSuggestions.entries.map { suggestionsName(it) },
@@ -290,5 +302,23 @@ private fun suggestionsName(s: QuickAddSuggestions) = stringResource(
         QuickAddSuggestions.LIST -> R.string.setting_suggestions_list
         QuickAddSuggestions.GREY -> R.string.setting_suggestions_grey
         QuickAddSuggestions.OFF -> R.string.setting_suggestions_off
+    },
+)
+
+@Composable
+private fun overdueName(o: OverdueTasks) = stringResource(
+    when (o) {
+        OverdueTasks.REMIND_ONCE -> R.string.setting_overdue_once
+        OverdueTasks.KEEP_REMINDING -> R.string.setting_overdue_keep
+        OverdueTasks.SUMMARY -> R.string.setting_overdue_summary
+    },
+)
+
+@Composable
+private fun overdueHelp(o: OverdueTasks) = stringResource(
+    when (o) {
+        OverdueTasks.REMIND_ONCE -> R.string.setting_overdue_once_help
+        OverdueTasks.KEEP_REMINDING -> R.string.setting_overdue_keep_help
+        OverdueTasks.SUMMARY -> R.string.setting_overdue_summary_help
     },
 )

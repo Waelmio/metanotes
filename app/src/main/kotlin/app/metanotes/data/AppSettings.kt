@@ -33,6 +33,20 @@ enum class TaskOrder { DUE, MINE }
 /** How a task's priority shows in the lists: a label under the name, a flag in a small square, or a big flag before the name. */
 enum class PriorityLook { LABEL, SQUARE, FLAG }
 
+/**
+ * Settings → Overdue tasks: a reminder rings once; or comes back when swiped away until the task is dealt with;
+ * or rings once and one quiet notification counts the tasks due today or overdue.
+ */
+enum class OverdueTasks {
+    REMIND_ONCE, KEEP_REMINDING, SUMMARY;
+
+    companion object {
+        /** From what is saved; before this setting there was only the "Keep reminding" switch ([oldKeep]). */
+        fun fromSaved(saved: String?, oldKeep: Boolean?): OverdueTasks =
+            entries.firstOrNull { it.name == saved } ?: if (oldKeep == false) REMIND_ONCE else KEEP_REMINDING
+    }
+}
+
 /** How quick add shows what it can finish: a row above the keyboard, a list under the line, the rest of the word in grey, or not at all. */
 enum class QuickAddSuggestions { ROW, LIST, GREY, OFF }
 
@@ -207,13 +221,28 @@ class AppSettings @Inject constructor(private val store: DataStore<Preferences>)
         store.edit { p -> p[defaultRemindersKey] = presets.map { it.name }.toSet() }
     }
 
-    private val keepRemindingKey = androidx.datastore.preferences.core.booleanPreferencesKey("keep_reminding")
+    /** The old "Keep reminding" switch: only read, for [overdueTasks]' start value. */
+    private val keepRemindingKey = booleanPreferencesKey("keep_reminding")
+    private val overdueTasksKey = stringPreferencesKey("overdue_tasks")
 
-    /** Settings → Keep reminding: a reminder swiped away comes back until its task is ticked or snoozed. Off: it rings once. */
-    val keepReminding: Flow<Boolean> = store.data.map { it[keepRemindingKey] ?: false }
+    /** Settings → Overdue tasks; "Keep reminding" until chosen, "Remind once" where the old switch was turned off. */
+    val overdueTasks: Flow<OverdueTasks> = store.data.map { p -> OverdueTasks.fromSaved(p[overdueTasksKey], p[keepRemindingKey]) }
 
-    suspend fun setKeepReminding(on: Boolean) {
-        store.edit { it[keepRemindingKey] = on }
+    /** Whether a reminder swiped away comes back until its task is ticked or snoozed. */
+    val keepReminding: Flow<Boolean> = overdueTasks.map { it == OverdueTasks.KEEP_REMINDING }
+
+    suspend fun setOverdueTasks(value: OverdueTasks) {
+        store.edit { it[overdueTasksKey] = value.name }
+    }
+
+    private val summarySwipedKey = stringPreferencesKey("overdue_summary_swiped")
+
+    /** The summary notification was swiped away: with how many tasks, which day (see [app.metanotes.tasks.OverdueRules]). */
+    val summarySwiped: Flow<app.metanotes.tasks.OverdueRules.Swiped?> =
+        store.data.map { p -> p[summarySwipedKey]?.let { app.metanotes.tasks.OverdueRules.Swiped.parse(it) } }
+
+    suspend fun setSummarySwiped(value: app.metanotes.tasks.OverdueRules.Swiped?) {
+        store.edit { p -> if (value == null) p.remove(summarySwipedKey) else p[summarySwipedKey] = value.toString() }
     }
 
     suspend fun setAllDayReminderMinute(minute: Int) {

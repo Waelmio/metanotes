@@ -17,6 +17,7 @@ class MetanotesApp : Application() {
 
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var reminders: ReminderScheduler
+    @Inject lateinit var overdue: app.metanotes.tasks.OverdueSummary
     @Inject lateinit var tasks: app.metanotes.data.TasksRepository
     @Inject lateinit var settings: app.metanotes.data.AppSettings
     @Inject @app.metanotes.di.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,8 @@ class MetanotesApp : Application() {
         syncScheduler.start()
         // Task reminders follow the tasks while the app runs; Android's alarm rings them when it doesn't.
         reminders.start()
+        // Settings → Overdue tasks → Summary notification: counts again when the tasks or the day change.
+        overdue.start()
         // Database 5 copies CREATED into the rows ("My order"): made once from the tasks' texts.
         appScope.launch {
             if (settings.taskFieldsVersion.first() < TASK_FIELDS_VERSION) {

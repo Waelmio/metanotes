@@ -127,12 +127,18 @@ internal fun NavBackStack<NavKey>.replace(current: NavKey, key: NavKey) {
 }
 
 @Composable
-fun AppNavigation(openTask: OpenTask? = null, onTaskOpened: () -> Unit = {}, root: RootViewModel = hiltViewModel()) {
+fun AppNavigation(
+    openTask: OpenTask? = null,
+    onTaskOpened: () -> Unit = {},
+    openTasksTab: Boolean = false,
+    onTasksTabOpened: () -> Unit = {},
+    root: RootViewModel = hiltViewModel(),
+) {
     val state by root.state.collectAsStateWithLifecycle()
     when (val s = state) {
         RootState.Loading -> Unit
         RootState.NoAccount -> SetupNavigation(root)
-        is RootState.Ready -> NotesNavigation(openTask, onTaskOpened, onTick = { root.ticks.setDone(it, true) })
+        is RootState.Ready -> NotesNavigation(openTask, onTaskOpened, openTasksTab, onTasksTabOpened, onTick = { root.ticks.setDone(it, true) })
     }
     // A tick box anywhere, on a task with open subtasks.
     val tick by root.ticks.question.collectAsStateWithLifecycle()
@@ -188,8 +194,12 @@ private fun SetupNavigation(root: RootViewModel) {
 }
 
 @Composable
-private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTick: (Long) -> Unit) {
+private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, openTasksTab: Boolean, onTasksTabOpened: () -> Unit, onTick: (Long) -> Unit) {
     val backStack = rememberNavBackStack(NotesHome)
+    // The summary notification: back to the main screen; [MainTabs] then shows Tasks.
+    androidx.compose.runtime.LaunchedEffect(openTasksTab) {
+        if (openTasksTab) backStack.removeAll { it != NotesHome }
+    }
     androidx.compose.runtime.LaunchedEffect(openTask) {
         if (openTask != null) {
             // Whatever was open stays below; the task goes on top (its old page, if open, is replaced).
@@ -211,7 +221,7 @@ private fun NotesNavigation(openTask: OpenTask?, onTaskOpened: () -> Unit, onTic
         ),
         entryProvider = entryProvider {
             entry<NotesHome> {
-                MainTabs(content = { page ->
+                MainTabs(openTasks = openTasksTab, onTasksOpened = onTasksTabOpened, content = { page ->
                     when (page.tab) {
                         MainTab.NOTES -> NotesHomeScreen(
                             page,

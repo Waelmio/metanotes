@@ -99,10 +99,17 @@ class TabPage(val tab: MainTab, val active: Boolean, val drawer: DrawerState)
  * Notes is shown opens the folders.
  */
 @Composable
-fun MainTabs(content: @Composable (TabPage) -> Unit, vm: MainTabsViewModel = hiltViewModel()) {
+fun MainTabs(content: @Composable (TabPage) -> Unit, openTasks: Boolean = false, onTasksOpened: () -> Unit = {}, vm: MainTabsViewModel = hiltViewModel()) {
     val due by vm.due.collectAsStateWithLifecycle()
     val start = vm.tab.collectAsStateWithLifecycle().value ?: return
-    val pager = rememberPagerState(initialPage = start.ordinal) { MainTab.entries.size }
+    val pager = rememberPagerState(initialPage = if (openTasks) MainTab.TASKS.ordinal else start.ordinal) { MainTab.entries.size }
+    // [openTasks]: the summary notification was tapped.
+    LaunchedEffect(openTasks) {
+        if (openTasks) {
+            pager.scrollToPage(MainTab.TASKS.ordinal)
+            onTasksOpened()
+        }
+    }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val shown = MainTab.entries[pager.targetPage]

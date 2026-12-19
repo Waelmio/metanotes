@@ -9,6 +9,7 @@ import app.metanotes.backend.ical.Reminders
 import app.metanotes.backend.ical.VTodo
 import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
+import app.metanotes.data.OverdueTasks
 import app.metanotes.data.TimeZoneSource
 import app.metanotes.data.TasksRepository
 import app.metanotes.data.db.NotesDatabase
@@ -109,10 +110,13 @@ class ReminderScheduler @Inject constructor(
     private fun stays(rangFor: Long, times: List<Long>, now: Long): Boolean =
         rangFor == REMINDING_SNOOZE || rangFor in times || (times.isNotEmpty() && times.none { it > now })
 
-    /** Settings → Keep reminding. On: also for the notifications showing now. Off: the ones it kept there go. */
-    suspend fun setKeepReminding(on: Boolean) {
+    /**
+     * Settings → Overdue tasks. "Keep reminding": also for the notifications showing now. Otherwise the ones it kept
+     * there go (each rang once already).
+     */
+    suspend fun setOverdueTasks(choice: OverdueTasks) {
         lock.withLock {
-            if (on) {
+            if (choice == OverdueTasks.KEEP_REMINDING && !settings.keepReminding.first()) {
                 val rows = tasks.withAlarms().associateBy { it.id }
                 for (id in notifier.showing()) {
                     val t = rows[id] ?: continue
@@ -121,7 +125,7 @@ class ReminderScheduler @Inject constructor(
                     show(t, quiet = true, keep = true, rangFor)
                 }
             }
-            settings.setKeepReminding(on)
+            settings.setOverdueTasks(choice)
         }
         run()
     }

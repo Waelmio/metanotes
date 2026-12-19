@@ -2,6 +2,7 @@ package app.metanotes.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -86,6 +87,36 @@ class TasksScreenSettingsTest {
             assertTrue(s.completedOpen.first())
             assertEquals(mapOf(10L to true, 11L to false), s.foldedTasks.first())
             assertEquals(PriorityLook.FLAG, s.priorityLook.first())
+        }
+    }
+
+    /** Settings → Overdue tasks: the old "Keep reminding" switch decides until a choice is made. */
+    @Test
+    fun overdueTasksStartFromTheOldSwitch() {
+        val old = androidx.datastore.preferences.core.booleanPreferencesKey("keep_reminding")
+        // What an older version of the app saved.
+        fun oldSwitch(on: Boolean) = runBlocking {
+            val scope = CoroutineScope(Dispatchers.IO + Job())
+            try {
+                PreferenceDataStoreFactory.create(scope = scope) { file }.edit { it[old] = on }
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+            }
+        }
+        // Never touched: "Keep reminding".
+        run { s -> assertEquals(OverdueTasks.KEEP_REMINDING, s.overdueTasks.first()) }
+        oldSwitch(false)
+        run { s ->
+            assertEquals(OverdueTasks.REMIND_ONCE, s.overdueTasks.first())
+            assertFalse(s.keepReminding.first())
+        }
+        oldSwitch(true)
+        run { s -> assertEquals(OverdueTasks.KEEP_REMINDING, s.overdueTasks.first()) }
+        // A choice made is kept, whatever the old switch said.
+        run { s -> s.setOverdueTasks(OverdueTasks.SUMMARY) }
+        run { s ->
+            assertEquals(OverdueTasks.SUMMARY, s.overdueTasks.first())
+            assertFalse(s.keepReminding.first())
         }
     }
 }

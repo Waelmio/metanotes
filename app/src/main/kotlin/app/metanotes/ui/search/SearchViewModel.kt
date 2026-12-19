@@ -34,6 +34,8 @@ data class SearchHit(
     val folder: String,
     val modified: Long,
     val conflictCopy: Boolean,
+    val favourite: Boolean,
+    val readOnly: Boolean,
 )
 
 /** One task found (mockup Search, "Tasks · N"). */
@@ -106,6 +108,8 @@ class SearchViewModel @Inject constructor(
                     folder = r.folder,
                     modified = r.modified,
                     conflictCopy = r.state == NoteState.CONFLICT_COPY,
+                    favourite = r.favourite,
+                    readOnly = r.readOnly,
                 ) to SearchText.matchesAll(r.title, terms)
             }.sortedByDescending { it.second }.map { it.first }
             SearchResults(q, hits, rows.size >= NotesRepository.SEARCH_LIMIT)

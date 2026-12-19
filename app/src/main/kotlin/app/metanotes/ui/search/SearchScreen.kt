@@ -74,6 +74,9 @@ import app.metanotes.ui.tasks.StrikeText
 import app.metanotes.ui.tasks.TaskViews
 import app.metanotes.ui.tasks.dueWords
 import app.metanotes.ui.common.folderLabel
+import app.metanotes.ui.home.NoteActions
+import app.metanotes.ui.home.NoteActionsViewModel
+import app.metanotes.ui.home.noteClicks
 import app.metanotes.ui.home.whenText
 import app.metanotes.ui.theme.LocalExtraColors
 
@@ -83,7 +86,13 @@ import app.metanotes.ui.theme.LocalExtraColors
  * and a "Tasks · N" group (tick or open each).
  */
 @Composable
-fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Long) -> Unit = {}, vm: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(
+    onBack: () -> Unit,
+    onOpenNote: (Long) -> Unit,
+    onOpenTask: (Long) -> Unit = {},
+    vm: SearchViewModel = hiltViewModel(),
+    actions: NoteActionsViewModel = hiltViewModel(),
+) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val folder by vm.folder.collectAsStateWithLifecycle()
@@ -166,7 +175,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Lo
                                     if (results.limited) " · " + stringResource(R.string.search_limited) else "",
                             )
                         }
-                        items(notes, key = { it.id }) { hit -> HitRow(hit) { onOpenNote(hit.id) } }
+                        items(notes, key = { it.id }) { hit -> HitRow(hit, actions) { onOpenNote(hit.id) } }
                     }
                     if (tasks.isNotEmpty()) {
                         item(key = "tasks-header") { Header(pluralStringResource(R.plurals.search_tasks_count, tasks.size, tasks.size)) }
@@ -178,6 +187,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenTask: (Lo
             }
         }
     }
+    NoteActions(actions)
 }
 
 @Composable
@@ -310,10 +320,10 @@ private fun Chip(label: String, selected: Boolean, dropdown: Boolean = false, on
 }
 
 @Composable
-private fun HitRow(hit: SearchHit, onClick: () -> Unit) {
+private fun HitRow(hit: SearchHit, actions: NoteActionsViewModel, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val mark = LocalExtraColors.current.searchMark
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Column(Modifier.fillMaxWidth().noteClicks(hit.id, hit.favourite, hit.readOnly, actions, onClick)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
             val title = hit.title.text.ifEmpty { stringResource(R.string.untitled) }
             Text(

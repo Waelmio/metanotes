@@ -67,6 +67,7 @@ fun NotesHomeScreen(
     onOpenSyncStatus: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
+    actions: NoteActionsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -146,13 +147,14 @@ fun NotesHomeScreen(
                                 picture = false,
                             )
                         }
-                        layout == HomeLayout.GRID -> NotesGrid(state, filter, bottom, onOpenNote)
-                        else -> NotesList(state, filter, bottom, onOpenNote)
+                        layout == HomeLayout.GRID -> NotesGrid(state, filter, bottom, actions, onOpenNote)
+                        else -> NotesList(state, filter, bottom, actions, onOpenNote)
                     }
                 }
             }
         }
     }
+    NoteActions(actions)
 }
 
 /** The rounded bar at the top: folders button, search (a tap opens the search page), grid/list switch. */
@@ -314,7 +316,7 @@ private fun SectionHeader(section: Section) {
 private fun showFolder(filter: NoteFilter) = filter !is NoteFilter.NoFolder && !(filter is NoteFilter.Folder)
 
 @Composable
-private fun NotesGrid(state: HomeState, filter: NoteFilter, bottom: androidx.compose.ui.unit.Dp, onOpen: (Long) -> Unit) {
+internal fun NotesGrid(state: HomeState, filter: NoteFilter, bottom: androidx.compose.ui.unit.Dp, actions: NoteActionsViewModel, onOpen: (Long) -> Unit) {
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottom),
@@ -325,19 +327,19 @@ private fun NotesGrid(state: HomeState, filter: NoteFilter, bottom: androidx.com
         for (s in state.sections) {
             if (s.title != null) item(key = "h-${s.title}", span = StaggeredGridItemSpan.FullLine) { SectionHeader(s.title) }
             items(s.cards, key = { it.summary.id }) { card ->
-                NoteGridCard(card, showFolder(filter)) { onOpen(card.summary.id) }
+                NoteGridCard(card, showFolder(filter), actions) { onOpen(card.summary.id) }
             }
         }
     }
 }
 
 @Composable
-private fun NotesList(state: HomeState, filter: NoteFilter, bottom: androidx.compose.ui.unit.Dp, onOpen: (Long) -> Unit) {
+internal fun NotesList(state: HomeState, filter: NoteFilter, bottom: androidx.compose.ui.unit.Dp, actions: NoteActionsViewModel, onOpen: (Long) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
         for (s in state.sections) {
             if (s.title != null) item(key = "h-${s.title}") { Row(Modifier.padding(start = 16.dp, top = 4.dp)) { SectionHeader(s.title) } }
             items(s.cards, key = { it.summary.id }) { card ->
-                NoteListRow(card, showFolder(filter)) { onOpen(card.summary.id) }
+                NoteListRow(card, showFolder(filter), actions) { onOpen(card.summary.id) }
             }
         }
     }

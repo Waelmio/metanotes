@@ -1,30 +1,16 @@
 package app.metanotes.ui.tasks
 
 import android.graphics.Rect
-import android.os.ParcelFileDescriptor
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import app.metanotes.data.db.TaskListEntity
 import app.metanotes.data.db.TaskRow
 import app.metanotes.data.db.TaskState
-import app.metanotes.ui.theme.MetanotesTheme
+import app.metanotes.ui.ScreenTest
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -33,16 +19,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * The page by date on the phone, on a Saturday 19 December with a few tasks. It is read as a screen reader
- * reads it, so what is found here is also what TalkBack says.
- */
+/** The page by date on the phone, on a Saturday 19 December with a few tasks. */
 @RunWith(AndroidJUnit4::class)
-class DatePageTest {
-    private val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    private val phoneLocale = Locale.getDefault()
-    private lateinit var screen: ActivityScenario<ComponentActivity>
-
+class DatePageTest : ScreenTest() {
     private val today = LocalDate.of(2026, 12, 19)
     private val now = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private var nextId = 1L
@@ -72,76 +51,12 @@ class DatePageTest {
         override fun toggleSubtasks(row: TaskRow) = Unit
     }
 
-    @Before fun show() {
-        Locale.setDefault(Locale.UK)
-        automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close()
-        screen = ActivityScenario.launch(ComponentActivity::class.java)
-        screen.onActivity { a ->
-            a.setContent {
-                MetanotesTheme {
-                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-                        DatePage(
-                            view, { view = it }, filter, { filter = it },
-                            RowActions(ui, noEdits, onOpenTask = {}, adding = null, typer = null, typing = null, setAdding = {}),
-                            onFoldCompleted = {}, pull = { it() },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @After fun close() {
-        screen.close()
-        Locale.setDefault(phoneLocale)
-    }
-
-    // ---- Reading and tapping the screen ----
-
-    private fun nodes(): List<AccessibilityNodeInfo> {
-        val out = ArrayList<AccessibilityNodeInfo>()
-        fun add(n: AccessibilityNodeInfo?) {
-            if (n == null) return
-            if (n.isVisibleToUser) out += n
-            for (i in 0 until n.childCount) add(n.getChild(i))
-        }
-        add(automation.rootInActiveWindow)
-        return out
-    }
-
-    private fun AccessibilityNodeInfo.says(name: String) = contentDescription?.toString() == name || text?.toString() == name
-
-    private fun find(name: String): AccessibilityNodeInfo? = nodes().firstOrNull { it.says(name) }
-
-    private fun <T : Any> soon(what: String, get: () -> T?): T {
-        val end = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < end) {
-            get()?.let { return it }
-            Thread.sleep(100)
-        }
-        throw AssertionError("$what; the screen says: " + nodes().mapNotNull { it.contentDescription ?: it.text })
-    }
-
-    private fun sees(name: String) = soon("No \"$name\"") { find(name) }
-
-    private fun seesNot(name: String) {
-        soon("Still \"$name\"") { if (find(name) == null) true else null }
-    }
-
-    /** With a finger, in the middle of it, once it stands still (the tabs may be sliding). */
-    private fun tap(name: String) {
-        var at = Rect()
-        soon("\"$name\" doesn't stand still") {
-            val before = at
-            at = Rect().also { sees(name).getBoundsInScreen(it) }
-            if (at == before) true else null.also { Thread.sleep(200) }
-        }
-        touch(at)
-        automation.waitForIdle(400, 5_000)
-    }
-
-    private fun touch(at: Rect) {
-        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input tap ${at.centerX()} ${at.centerY()}")).use { it.readBytes() }
+    @Before fun showThePage() = show {
+        DatePage(
+            view, { view = it }, filter, { filter = it },
+            RowActions(ui, noEdits, onOpenTask = {}, adding = null, typer = null, typing = null, setAdding = {}),
+            onFoldCompleted = {}, pull = { it() },
+        )
     }
 
     /** The days of December that say they are picked. */

@@ -4,7 +4,6 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +43,7 @@ import app.metanotes.ui.common.folderLabel
 
 /** A card of the grid: title (with a star when favourite), up to eight preview lines, and the folder tag. */
 @Composable
-fun NoteGridCard(card: NoteCard, showFolder: Boolean, onClick: () -> Unit) {
+fun NoteGridCard(card: NoteCard, showFolder: Boolean, actions: NoteActionsViewModel, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val s = card.summary
     Column(
@@ -52,7 +51,7 @@ fun NoteGridCard(card: NoteCard, showFolder: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .border(1.dp, c.outlineVariant, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .noteClicks(s.id, s.favourite, s.readOnly, actions, onClick)
             .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
     ) {
         TitleRow(card, 15)
@@ -91,10 +90,10 @@ private fun ServerTag(readOnly: Boolean, serverError: Boolean) {
 
 /** A row of the list view: title, star, date; two lines of text; folder tag and checklist progress. */
 @Composable
-fun NoteListRow(card: NoteCard, showFolder: Boolean, onClick: () -> Unit) {
+fun NoteListRow(card: NoteCard, showFolder: Boolean, actions: NoteActionsViewModel, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val s = card.summary
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Column(Modifier.fillMaxWidth().noteClicks(s.id, s.favourite, s.readOnly, actions, onClick)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { TitleRow(card, 16) }

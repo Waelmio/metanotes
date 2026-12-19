@@ -78,6 +78,7 @@ data class SearchRow(
     val favourite: Boolean,
     val modified: Long,
     val state: NoteState,
+    val readOnly: Boolean,
 )
 
 @Dao
@@ -88,7 +89,7 @@ interface NoteDao {
      * Newest first, at most [limit].
      */
     @Query(
-        """SELECT n.id, n.title, n.content, n.folder, n.favourite, n.modified, n.state FROM notes n
+        """SELECT n.id, n.title, n.content, n.folder, n.favourite, n.modified, n.state, n.readOnly FROM notes n
            JOIN notes_fts ON notes_fts.rowid = n.id
            WHERE notes_fts MATCH :query AND n.accountId = :accountId AND n.state != 'DELETED'
            ORDER BY n.modified DESC, n.id DESC LIMIT :limit""",

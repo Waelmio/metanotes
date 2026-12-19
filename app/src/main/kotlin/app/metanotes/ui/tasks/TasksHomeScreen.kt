@@ -90,7 +90,6 @@ import app.metanotes.ui.common.FillAndScroll
 import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.home.keepsSideSwipes
-import java.time.ZoneId
 import sh.calvin.reorderable.ReorderableItem
 
 /** What the Tasks tab shows: everything, or one of the pages its numbers on top open. */
@@ -469,12 +468,12 @@ private fun ListChip(name: String, count: Int, list: TaskListEntity?, on: Boolea
     }
 }
 
-/** The day's numbers: today with what is done of it, then late tasks and all open ones. */
+/** The day's numbers: today (late tasks included) with what is done of it, then late tasks and all open ones. */
 @Composable
 private fun Tiles(t: Tiles, all: Int, onOpen: (TasksPage) -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val total = t.today + t.doneToday
+        val total = t.todayTotal
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.primaryContainer)
                 .clickable(role = Role.Button) { onOpen(TasksPage.TODAY) }.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -632,19 +631,14 @@ private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowAct
         val all = TaskViews.byDate(ui.rows, ui.today, ui.now, filter)
         when (page) {
             TasksPage.OVERDUE -> all.filter { it.group == DateGroup.OVERDUE }
-            TasksPage.TODAY -> all.filter { it.group == DateGroup.TODAY }
+            TasksPage.TODAY -> TaskViews.todayPage(all)
             else -> all
         }
     }
-    // What was completed today on the day's two pages, everything completed on "All".
+    // What was completed today on the day's two pages (only the late ones on "Overdue"), everything completed on "All".
     val completed = remember(ui.rows, ui.lists, ui.today, page, filter.lists) {
-        val from = ui.today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val t = ui.today.toEpochDay()
-        TaskViews.homeView(ui.rows, ui.lists).completed.filter { i ->
-            val wasLate = i.row.dueDay.let { it != null && it < t }
-            (filter.lists.isEmpty() || i.row.listId in filter.lists) &&
-                (page == TasksPage.ALL || (i.row.completedAt ?: 0) >= from && wasLate == (page == TasksPage.OVERDUE))
-        }
+        val done = TaskViews.homeView(ui.rows, ui.lists).completed.filter { filter.lists.isEmpty() || it.row.listId in filter.lists }
+        if (page == TasksPage.ALL) done else TaskViews.doneOn(done, ui.today, lateOnly = page == TasksPage.OVERDUE)
     }
     val look = rowLook(ui.today, ui.now, ui.priority)
     var shown by rememberSaveable { mutableIntStateOf(COMPLETED_STEP) }

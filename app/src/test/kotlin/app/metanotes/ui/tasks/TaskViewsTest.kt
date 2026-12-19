@@ -209,6 +209,31 @@ class TaskViewsTest {
         assertEquals(listOf("Tonight", "All day"), d[DateGroup.TODAY])
     }
 
+    @Test fun todayShowsTheLateTasksFirstAndCountsThem() {
+        val rows = listOf(
+            row("Yesterday", due = t - 1), row("This morning", due = t, minute = 9 * 60), row("All day", due = t),
+            row("Tomorrow", due = t + 1), row("No date"),
+            row("Done late", due = t - 1, done = true, completedAt = now - 60_000),
+            row("Done today", due = t, done = true, completedAt = now - 30_000),
+            row("Done yesterday", due = t - 2, done = true, completedAt = now - 86_400_000),
+        )
+        // The page: "Overdue" first, then today; nothing later.
+        val page = TaskViews.todayPage(TaskViews.byDate(rows, today, now))
+        assertEquals(listOf(DateGroup.OVERDUE, DateGroup.TODAY), page.map { it.group })
+        assertEquals(listOf(listOf("Yesterday", "This morning"), listOf("All day")), page.map { s -> s.items.map { it.row.summary } })
+        // Only late tasks: still the page, with only the Overdue section.
+        val lateOnly = TaskViews.todayPage(TaskViews.byDate(rows.filter { it.summary == "Yesterday" }, today, now))
+        assertEquals(listOf(DateGroup.OVERDUE), lateOnly.map { it.group })
+        // Done today at the bottom, the ones that were late included; the Overdue page keeps only those.
+        val done = TaskViews.homeView(rows, listOf(list(1, "Home"))).completed
+        assertEquals(setOf("Done late", "Done today"), TaskViews.doneOn(done, today, lateOnly = false, zone).map { it.row.summary }.toSet())
+        assertEquals(listOf("Done late"), TaskViews.doneOn(done, today, lateOnly = true, zone).map { it.row.summary })
+        // The banner: 2 done of 2 late + 1 today + 2 done.
+        val tiles = TaskViews.tiles(rows, today, now, zone)
+        assertEquals(Tiles(late = 2, today = 1, doneToday = 2), tiles)
+        assertEquals(5, tiles.todayTotal)
+    }
+
     @Test fun byDateShowsSubtasksUnderTheirTaskUnlessClosed() {
         val rows = listOf(
             row("Bike", due = t), row("Pads", parent = "Bike"), row("Cable", parent = "Bike", due = t + 1),

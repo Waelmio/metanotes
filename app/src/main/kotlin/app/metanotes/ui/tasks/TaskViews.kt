@@ -41,7 +41,10 @@ data class HomeView(val sections: List<HomeSection>, val completed: List<TaskIte
 }
 
 /** The numbers on top of the main screen. A late task is only counted as late. */
-data class Tiles(val late: Int = 0, val today: Int = 0, val doneToday: Int = 0)
+data class Tiles(val late: Int = 0, val today: Int = 0, val doneToday: Int = 0) {
+    /** The Today banner's "of" number: what is late, due today and done today, as on the Today page. */
+    val todayTotal: Int get() = late + today + doneToday
+}
 
 /**
  * A row as it is drawn: a task, or the line that adds a subtask to [addTo]. A task's open subtasks and that line hang
@@ -194,6 +197,17 @@ object TaskViews {
                 r.done && (r.completedAt ?: 0) >= from && (r.dueDay != null || r.parentUid == null || (r.listId to r.parentUid) !in uids)
             },
         )
+    }
+
+    /** The Today page: the late tasks first, then the ones due today. */
+    fun todayPage(sections: List<DateSection>): List<DateSection> =
+        sections.filter { it.group == DateGroup.OVERDUE || it.group == DateGroup.TODAY }
+
+    /** Of [done], the ones completed on [today]; with [lateOnly], only those that were late (the Overdue page). */
+    fun doneOn(done: List<TaskItem>, today: LocalDate, lateOnly: Boolean, zone: ZoneId = ZoneId.systemDefault()): List<TaskItem> {
+        val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val t = today.toEpochDay()
+        return done.filter { i -> (i.row.completedAt ?: 0) >= from && (!lateOnly || i.row.dueDay.let { it != null && it < t }) }
     }
 
     /** How far in a subtask can be drawn: deeper ones stand at the last level. */

@@ -28,9 +28,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Metanotes">
+        <!-- Exported so "run" and the README's commands can open it whichever icon is in use. -->
         <activity
             android:name=".AppActivity"
-            android:exported="false"
+            android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
         <!-- The app's entrances on the home screen, one for each icon of Settings → App icon; data/AppIcons.kt turns

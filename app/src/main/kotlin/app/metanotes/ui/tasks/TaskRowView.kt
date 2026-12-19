@@ -151,6 +151,7 @@ fun TaskLine(
     turning: Boolean = false,
     /** For screen readers: what swiping and dragging do. */
     actions: List<CustomAccessibilityAction> = emptyList(),
+    edge: RowEdge = RowEdge.NARROW,
 ) {
     val c = MaterialTheme.colorScheme
     val r = item.row
@@ -159,10 +160,11 @@ fun TaskLine(
     val band = TaskViews.band(r.priority)
     val late = DueText.late(r, look.today, look.now)
     val height = if (sub) 48.dp else taskRowHeight()
+    val button = item.subsTotal > 0 && onFold != null && !wasDone
     Row(modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
         DoneBox(r.done, late, writable, onToggle, size = if (sub) 20.dp else 22.dp, faded = faded || (sub && wasDone))
         Column(
-            Modifier.weight(1f).heightIn(min = height).clickable(onClick = onOpen).semantics { customActions = actions }.padding(top = 10.dp, bottom = 10.dp, end = 8.dp),
+            Modifier.weight(1f).heightIn(min = height).clickable(onClick = onOpen).semantics { customActions = actions }.padding(top = 10.dp, bottom = 10.dp, end = if (button) edge.between else edge.text),
             verticalArrangement = Arrangement.Center,
         ) {
             Row {
@@ -203,8 +205,19 @@ fun TaskLine(
                 }
             }
         }
-        if (item.subsTotal > 0 && onFold != null && !wasDone) SubtasksButton(item.subsDone, item.subsTotal, folded, c.surfaceContainerHigh, onFold)
+        if (button && onFold != null) SubtasksButton(item.subsDone, item.subsTotal, folded, c.surfaceContainerHigh, edge.button, onFold)
     }
+}
+
+/**
+ * What stays free at a row's end: after its texts ([text]), or with the subtasks' button after that one ([button]) and
+ * between the texts and it ([between], besides the 6 dp that belong to the button).
+ */
+enum class RowEdge(val text: Dp, val button: Dp, val between: Dp) {
+    NARROW(8.dp, 10.dp, 8.dp),
+
+    /** The main screen: as far from the card's edge as the tick box is at the start. */
+    AS_THE_BOX(24.dp, 20.dp, 6.dp),
 }
 
 /** The height of a task's row, with or without a second line: a name, the line under it and the space around them. */
@@ -227,13 +240,13 @@ private fun DetailLine(content: @Composable RowScope.() -> Unit) {
 
 /** "1/3" with an arrow: opens and closes a task's subtasks. */
 @Composable
-private fun SubtasksButton(done: Int, total: Int, folded: Boolean, back: Color, onClick: () -> Unit) {
+private fun SubtasksButton(done: Int, total: Int, folded: Boolean, back: Color, end: Dp, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val label = stringResource(R.string.show_hide_subtasks)
     val count = stringResource(R.string.subtasks_done_spoken, done, total)
     val state = stringResource(if (folded) R.string.folded else R.string.unfolded)
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(start = 6.dp, end = 10.dp)
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(start = 6.dp, end = end)
             .semantics { contentDescription = count; stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {
@@ -409,22 +422,36 @@ fun StrikeText(text: AnnotatedString, done: Boolean, style: TextStyle, modifier:
 
 // ---- Pieces shared by the main screen and the task page ----
 
-// The tree of subtasks: a task's short strip, which goes on down beside its subtasks as a thin line, with a branch to
-// each one. Every x is measured from the row's start edge.
+// The tree of subtasks: a task's short strip goes on down beside its subtasks as a thin line in the list's colour.
+// Every x is measured from the row's start edge.
 private val STRIP_START = 8.dp
 private val STRIP_WIDTH = 5.dp
 private val STRIP_INSET = 7.dp
 private val TREE_LINE = 2.dp
-private val BRANCH_ROUND = 8.dp
 
-/** Where the box of a subtask at [level] (1 to 3) starts. */
-private fun treeBox(level: Int): Dp = 34.dp + 28.dp * (level - 1)
+/** Where the middle of the strip, and of the thin line under it, runs. */
+private val STRIP_MIDDLE = STRIP_START + STRIP_WIDTH / 2
 
-/** Where the line that the subtasks of a row at [level] hang on runs: the task's strip, or the middle of a subtask's box. */
-private fun treeLine(level: Int): Dp = if (level == 0) STRIP_START + STRIP_WIDTH / 2 else treeBox(level) + 10.dp
+/** Between a tick box and the line that goes down from under it. */
+private val STEM_GAP = 6.dp
 
-/** How far a subtask's row starts in: its box sits 14 dp into its touch area. */
-fun treeIndent(level: Int): Dp = treeBox(level) - 14.dp
+/** How the subtasks hang under their task. [firstBox]: where the box of a subtask of the first level starts. */
+enum class TreeLook(private val firstBox: Dp, private val firstLine: Dp, val width: Dp, val round: Dp) {
+    /** The pages by date: the branches start from the thin line itself, all in the list's colour. */
+    FROM_STRIP(34.dp, STRIP_MIDDLE, TREE_LINE, 8.dp),
+
+    /** The main screen: grey branches from under the task's box, and the thin line on its own at the far start. */
+    FROM_BOX(58.dp, 34.dp, 1.5.dp, 9.dp);
+
+    /** Where the box of a subtask at [level] (1 to 3) starts. */
+    fun box(level: Int): Dp = firstBox + 28.dp * (level - 1)
+
+    /** Where the line that the subtasks of a row at [level] hang on runs: the task's, or the middle of a subtask's box. */
+    fun line(level: Int): Dp = if (level == 0) firstLine else box(level) + 10.dp
+
+    /** How far a subtask's row starts in: its box sits 14 dp into its touch area. */
+    fun indent(level: Int): Dp = box(level) - 14.dp
+}
 
 /**
  * A task's own short strip in its list's colour ([faded] under "Completed"), and when [opens] the thin line that goes
@@ -446,19 +473,36 @@ fun Modifier.taskStrip(color: Color, faded: Boolean = false, opens: Boolean = fa
     .padding(start = 10.dp)
 
 /**
- * The tree beside a subtask's row, or beside the line that adds one: the lines that go on past it and its own branch,
- * in [color]. Drawn behind the row, so a swipe moves the row over it and leaves the tree in place.
+ * [TreeLook.FROM_BOX]: the short line from under a row's tick box, [box] high, down to the branches of the subtasks
+ * below. On the row itself, so it moves with it when swiped.
  */
-fun Modifier.subtaskTree(level: Int, last: Boolean, rail: (Int) -> Boolean, color: Color): Modifier = drawWithContent {
+fun Modifier.boxStem(box: Dp, color: Color): Modifier = drawWithContent {
     drawContent()
-    val line = TREE_LINE.toPx()
+    val line = TreeLook.FROM_BOX.width.toPx()
+    val top = size.height / 2 + box.toPx() / 2 + STEM_GAP.toPx()
+    if (top < size.height) drawRect(color, Offset(edge(24.dp.toPx() - line / 2, line), top), Size(line, size.height - top))
+}
+
+/**
+ * The tree beside [slot], a subtask's row or the line that adds one: the lines that go on past it and its own branch,
+ * in [branches], and with [TreeLook.FROM_BOX] the thin line in the list's colour, [strip], at the far start. It stays
+ * in place when the row is swiped.
+ */
+fun Modifier.subtaskTree(slot: TaskSlot, look: TreeLook, strip: Color, branches: Color): Modifier = drawWithContent {
+    drawContent()
+    val line = look.width.toPx()
     val h = size.height
-    for (k in 0 until level) {
-        if (rail(k)) drawRect(color, Offset(edge(treeLine(k).toPx() - line / 2, line), 0f), Size(line, h))
+    val level = slot.level
+    if (look == TreeLook.FROM_BOX) {
+        val thin = TREE_LINE.toPx()
+        drawRect(strip, Offset(edge(STRIP_MIDDLE.toPx() - thin / 2, thin), 0f), Size(thin, if (slot.ends) h - 14.dp.toPx() else h))
     }
-    val from = treeLine(level - 1).toPx()
-    val to = treeBox(level).toPx() - 5.dp.toPx()
-    val r = BRANCH_ROUND.toPx().coerceAtMost(h / 2)
+    for (k in 0 until level) {
+        if (slot.rail(k)) drawRect(branches, Offset(edge(look.line(k).toPx() - line / 2, line), 0f), Size(line, h))
+    }
+    val from = look.line(level - 1).toPx()
+    val to = look.box(level).toPx() - 5.dp.toPx()
+    val r = look.round.toPx().coerceAtMost(h / 2)
     val mid = h / 2
     fun x(v: Float) = if (layoutDirection == LayoutDirection.Ltr) v else size.width - v
     val branch = Path().apply {
@@ -467,7 +511,7 @@ fun Modifier.subtaskTree(level: Int, last: Boolean, rail: (Int) -> Boolean, colo
         quadraticTo(x(from), mid, x(from + r), mid)
         lineTo(x(to), mid)
     }
-    drawPath(branch, color, style = Stroke(line, cap = if (last) StrokeCap.Round else StrokeCap.Butt))
+    drawPath(branch, branches, style = Stroke(line, cap = if (slot.last) StrokeCap.Round else StrokeCap.Butt))
 }
 
 /** [start] from the start edge, for a shape [width] wide, in either reading direction. */
@@ -496,7 +540,7 @@ fun ProgressLine(done: Int, all: Int, height: Dp, modifier: Modifier = Modifier,
  * line, or leaving the line, ends it.
  */
 @Composable
-fun AddSubtask(typing: Boolean, typer: SubtaskTyping<*>?, onStart: () -> Unit, onStop: () -> Unit) {
+fun AddSubtask(typing: Boolean, typer: SubtaskTyping<*>?, onStart: () -> Unit, onStop: () -> Unit, end: Dp = 12.dp) {
     val c = MaterialTheme.colorScheme
     if (!typing || typer == null) {
         Row(
@@ -531,7 +575,7 @@ fun AddSubtask(typing: Boolean, typer: SubtaskTyping<*>?, onStart: () -> Unit, o
         bring.bringIntoView(Rect(0f, 0f, lineSize.width.toFloat(), lineSize.height + below))
     }
     val hint = stringResource(R.string.subtask_title_hint)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).bringIntoViewRequester(bring).onSizeChanged { lineSize = it }.padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).bringIntoViewRequester(bring).onSizeChanged { lineSize = it }.padding(start = 14.dp, end = end), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(20.dp).border(2.dp, c.onSurfaceVariant, RoundedCornerShape(6.dp)))
         Box(Modifier.weight(1f).padding(start = 14.dp)) {
             if (text.isEmpty()) Text(hint, fontSize = 15.sp, color = c.onSurfaceVariant)

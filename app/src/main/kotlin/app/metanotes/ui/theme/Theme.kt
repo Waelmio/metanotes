@@ -99,18 +99,20 @@ data class ExtraColors(
     val swipeDone: Color,
     val onSwipeDone: Color,
     val swipeDelete: Color = Color(0xFFB3261E),
+    /** The grey branches from a task to its subtasks. */
+    val treeLine: Color,
     val dark: Boolean,
 )
 
 private val LightExtra = ExtraColors(
     synced = Color(0xFF2E7D32), attention = Color(0xFFC2410C), attentionSoft = Color(0xFFFDEBDD), searchMark = Color(0xFFFFE58A),
     highLabel = Color(0xFFFF9A3D), high = Color(0xFFF57C00), medium = Color(0xFFF2B200), mediumEdge = Color(0xFFC99200),
-    swipeDone = Color(0xFF2E7D32), onSwipeDone = Color.White, dark = false,
+    swipeDone = Color(0xFF2E7D32), onSwipeDone = Color.White, treeLine = Color(0xFFA19FA8), dark = false,
 )
 private val DarkExtra = ExtraColors(
     synced = Color(0xFF81C784), attention = Color(0xFFFB923C), attentionSoft = Color(0xFF3D2716), searchMark = Color(0xFF6B5A12),
     highLabel = Color(0xFFFF9A3D), high = Color(0xFFFF9A3D), medium = Color(0xFFFFD24A), mediumEdge = Color(0xFFFFD24A),
-    swipeDone = Color(0xFF81C784), onSwipeDone = Color(0xFF131316), dark = true,
+    swipeDone = Color(0xFF81C784), onSwipeDone = Color(0xFF131316), treeLine = Color(0xFF6F6D76), dark = true,
 )
 
 val LocalExtraColors = staticCompositionLocalOf { LightExtra }

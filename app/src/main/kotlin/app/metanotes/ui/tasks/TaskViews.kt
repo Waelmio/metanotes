@@ -48,7 +48,7 @@ data class Tiles(val late: Int = 0, val today: Int = 0, val doneToday: Int = 0) 
 
 /**
  * A row as it is drawn: a task, or the line that adds a subtask to [addTo]. A task's open subtasks and that line hang
- * under it on a tree of thin lines in the list's colour.
+ * under it on a tree of thin lines.
  */
 data class TaskSlot(
     val item: TaskItem?,
@@ -63,12 +63,15 @@ data class TaskSlot(
     val last: Boolean = false,
     /** On the tree: bit k set when the line of level k (0 is the top task's) goes on past this row to a later one. */
     val rails: Int = 0,
-    /** A task at the top with rows on the tree under it: its strip goes on down as the tree's line. */
+    /** Rows hang under this one on the tree: subtasks, or the line that adds one. */
     val opens: Boolean = false,
     /** The second line that adds a subtask, under the one being typed in. */
     val fresh: Boolean = false,
 ) {
     fun rail(k: Int): Boolean = rails and (1 shl k) != 0
+
+    /** The last row of its tree: nothing goes on past it, and nothing hangs under it. */
+    val ends: Boolean get() = inTree && rails == 0 && !opens
 }
 
 /** The line that adds subtasks to [root] is being typed in; [uid]: the subtask it writes, once it has a letter. */
@@ -240,7 +243,7 @@ object TaskViews {
                 for (k in 0 until l - 1) if (later[k + 1]) rails = rails or (1 shl k)
                 if (later[l]) rails = rails or (1 shl (l - 1))
                 val item = subs.getOrNull(j)
-                tree[j] = TaskSlot(item, if (item == null) top.row else null, top.row.id, inTree = true, level = l, last = !later[l], rails = rails, fresh = j > subs.size)
+                tree[j] = TaskSlot(item, if (item == null) top.row else null, top.row.id, inTree = true, level = l, last = !later[l], rails = rails, opens = (levels.getOrNull(j + 1) ?: 0) > l, fresh = j > subs.size)
                 later[l] = true
                 for (m in l + 1..TREE_LEVELS) later[m] = false
             }

@@ -90,6 +90,7 @@ import app.metanotes.ui.common.FillAndScroll
 import app.metanotes.ui.common.PullToSync
 import app.metanotes.ui.common.UndoBar
 import app.metanotes.ui.home.keepsSideSwipes
+import app.metanotes.ui.theme.LocalExtraColors
 import sh.calvin.reorderable.ReorderableItem
 
 /** What the Tasks tab shows: everything, or one of the pages its numbers on top open. */
@@ -301,8 +302,10 @@ private fun TaskRowIn(
     list: TaskListEntity? = null,
     /** The task's own strip in its list's colour; subtasks have none. */
     strip: Color? = null,
-    /** Subtasks hang under it: the strip goes on down to them. */
+    /** Subtasks hang under it: the strip goes on down to them, and on the main screen the line from under its box. */
     opens: Boolean = false,
+    /** On the main screen, not on a page by date: the tree from under the box, and more room at the row's end. */
+    main: Boolean = false,
     /** The list's name on the row: not on a page of that one list. */
     label: Boolean = true,
     dateGroup: DateGroup? = null,
@@ -320,6 +323,7 @@ private fun TaskRowIn(
         CustomAccessibilityAction(stringResource(if (done) R.string.swipe_reopen else R.string.state_done)) { toggle(); true },
         CustomAccessibilityAction(stringResource(R.string.delete)) { a.vm.swiped(item.row, SwipeAction.DELETE); true },
     ) + moves
+    val stem = if (main && opens) Modifier.boxStem(if (item.depth > 0) 20.dp else 22.dp, LocalExtraColors.current.treeLine) else Modifier
     SwipeableTask(done, enabled = writable && swipe && !turning, onAction = { a.vm.swiped(shown.row, it) }) {
         Box(Modifier.background(color).then(if (strip != null) Modifier.taskStrip(strip, faded, opens) else Modifier).then(modifier)) {
             TaskLine(
@@ -331,22 +335,27 @@ private fun TaskRowIn(
                 faded = faded,
                 turning = turning,
                 actions = actions,
+                modifier = stem,
+                edge = if (main) RowEdge.AS_THE_BOX else RowEdge.NARROW,
             )
         }
     }
 }
 
-/** A row on the tree under its task, in [color] (the list's): a subtask, or the line that adds one. */
+/** A row on the tree under its task: a subtask, or the line that adds one. [color]: the list's. [main]: as in [TaskRowIn]. */
 @Composable
 private fun TreeRow(
-    a: RowActions, look: RowLook, slot: TaskSlot, color: Color, back: Color,
+    a: RowActions, look: RowLook, slot: TaskSlot, color: Color, back: Color, main: Boolean,
     modifier: Modifier = Modifier, swipe: Boolean = true, moves: List<CustomAccessibilityAction> = emptyList(),
 ) {
     // The tree stays where it is; only the row beside it is swiped.
-    Box(Modifier.fillMaxWidth().background(back).subtaskTree(slot.level, slot.last, slot::rail, color).padding(start = treeIndent(slot.level))) {
+    val tree = if (main) TreeLook.FROM_BOX else TreeLook.FROM_STRIP
+    val branches = if (main) LocalExtraColors.current.treeLine else color
+    val end = if (main) RowEdge.AS_THE_BOX.text else 12.dp
+    Box(Modifier.fillMaxWidth().background(back).subtaskTree(slot, tree, color, branches).padding(start = tree.indent(slot.level))) {
         val item = slot.item
         if (item != null) {
-            TaskRowIn(a, look, item, back, modifier, swipe = swipe, moves = moves)
+            TaskRowIn(a, look, item, back, modifier, opens = slot.opens, main = main, swipe = swipe, moves = moves)
         } else if (slot.fresh) {
             // Under the line being typed in: a tap leaves that subtask in the list and goes on with the next.
             AddSubtask(typing = false, typer = null, onStart = { a.typer?.next() }, onStop = {})
@@ -356,6 +365,7 @@ private fun TreeRow(
                 typer = a.typer,
                 onStart = { a.setAdding(slot.root) },
                 onStop = { a.setAdding(null) },
+                end = end,
             )
         }
     }
@@ -414,7 +424,7 @@ private fun MainList(
                     val item = slot.item
                     val stripe = listStripe(l, c.surfaceContainerLow)
                     if (item == null) {
-                        CardRow(last = i == slots.lastIndex, Modifier.animateItem()) { TreeRow(a, look, slot, stripe, c.surfaceContainerLow) }
+                        CardRow(last = i == slots.lastIndex, Modifier.animateItem()) { TreeRow(a, look, slot, stripe, c.surfaceContainerLow, main = true) }
                         return@itemsIndexed
                     }
                     ReorderableItem(drag.reorder, key = item.row.id, enabled = movable && drag.canMove(item.row.id)) { dragging ->
@@ -423,13 +433,13 @@ private fun MainList(
                         val steps = if (movable && !item.row.done) drag.moveActions(item.row.id) else emptyList()
                         val back = if (dragging) c.surfaceContainerHigh else c.surfaceContainerLow
                         CardRow(last = i == slots.lastIndex, lifted = dragging) {
-                            if (slot.inTree) TreeRow(a, look, slot, stripe, back, held, swipe = !dragging, moves = steps)
-                            else TaskRowIn(a, look, item, back, held, strip = stripe, opens = slot.opens, swipe = !dragging, moves = steps)
+                            if (slot.inTree) TreeRow(a, look, slot, stripe, back, main = true, held, swipe = !dragging, moves = steps)
+                            else TaskRowIn(a, look, item, back, held, strip = stripe, opens = slot.opens, main = true, swipe = !dragging, moves = steps)
                         }
                     }
                 }
             }
-            if (!drag.movingLists) completed(home.completed, ui.completedOpen, shown, a, look, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
+            if (!drag.movingLists) completed(home.completed, ui.completedOpen, shown, a, look, main = true, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
         }
     }
 }
@@ -591,7 +601,7 @@ private fun CardRow(last: Boolean, modifier: Modifier = Modifier, lifted: Boolea
 }
 
 /** "Completed · N" at the end of a view, closed at first, and its rows when open. */
-private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown: Int, a: RowActions, look: RowLook, onFold: () -> Unit, onMore: () -> Unit) {
+private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown: Int, a: RowActions, look: RowLook, main: Boolean, onFold: () -> Unit, onMore: () -> Unit) {
     if (items.isEmpty()) return
     item(key = "completed", contentType = "completed") {
         val c = MaterialTheme.colorScheme
@@ -609,7 +619,7 @@ private fun LazyListScope.completed(items: List<TaskItem>, open: Boolean, shown:
     if (!open) return
     items(items.take(shown), key = { "done-${it.row.id}" }, contentType = { "done" }) { item ->
         val list = a.lists[item.row.listId]
-        Box(Modifier.animateItem()) { TaskRowIn(a, look, item, MaterialTheme.colorScheme.background, list = list, strip = listStripe(list), faded = true) }
+        Box(Modifier.animateItem()) { TaskRowIn(a, look, item, MaterialTheme.colorScheme.background, list = list, strip = listStripe(list), main = main, faded = true) }
     }
     if (items.size > shown) item(key = "more") {
         Text(
@@ -683,12 +693,12 @@ private fun DatePage(page: TasksPage, ui: TasksUi, vm: TasksViewModel, a: RowAct
                     Box(Modifier.animateItem()) {
                         val item = slot.item
                         val list = a.lists[slot.addTo?.listId ?: item?.row?.listId]
-                        if (slot.inTree || item == null) TreeRow(a, look, slot, listStripe(list), c.background)
+                        if (slot.inTree || item == null) TreeRow(a, look, slot, listStripe(list), c.background, main = false)
                         else TaskRowIn(a, look, item, c.background, list = list, strip = listStripe(list), opens = slot.opens, label = filter.lists.size != 1, dateGroup = s.group)
                     }
                 }
             }
-            completed(completed, ui.completedOpen, shown, a, look, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
+            completed(completed, ui.completedOpen, shown, a, look, main = false, onFold = { vm.toggleCompleted() }, onMore = { shown += COMPLETED_STEP })
         }
     }
 }

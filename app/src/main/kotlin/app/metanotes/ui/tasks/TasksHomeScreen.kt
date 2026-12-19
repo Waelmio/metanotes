@@ -397,9 +397,6 @@ private fun MainList(
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)) {
             item(key = "top") { Tiles(tiles, whole.all, onOpen) }
             if (whole.sections.size > 1) item(key = "chips") { ListChips(whole, picked, onAll = { vm.pickedLists.value = emptySet() }, onPick = vm::pickList) }
-            if (mine) item(key = "hint") {
-                Text(stringResource(R.string.order_hint), fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
-            }
             for (s in drag.sections) {
                 val l = s.list
                 val folded = l.id in ui.folded || drag.movingLists

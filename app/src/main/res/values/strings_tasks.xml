@@ -415,5 +415,4 @@
     <string name="expand_all">Expand all lists</string>
     <string name="order_due">Order by due date</string>
     <string name="order_mine">My order</string>
-    <string name="order_hint">My order: hold a task, then drag it.</string>
 </resources>

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ cuts the launch screen's icon to a circle, two thirds of its size: the rounded square fits inside. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/logo_purple" android:inset="24%" />

@@ -20,6 +20,7 @@ class MetanotesApp : Application() {
     @Inject lateinit var overdue: app.metanotes.tasks.OverdueSummary
     @Inject lateinit var tasks: app.metanotes.data.TasksRepository
     @Inject lateinit var settings: app.metanotes.data.AppSettings
+    @Inject lateinit var appIcons: app.metanotes.data.AppIcons
     @Inject @app.metanotes.di.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     override fun onCreate() {
@@ -30,6 +31,8 @@ class MetanotesApp : Application() {
         reminders.start()
         // Settings → Overdue tasks → Summary notification: counts again when the tasks or the day change.
         overdue.start()
+        // Settings → App icon: finishes a change that was cut short when Android closed the app.
+        appScope.launch { appIcons.followSetting() }
         // Database 5 copies CREATED into the rows ("My order"): made once from the tasks' texts.
         appScope.launch {
             if (settings.taskFieldsVersion.first() < TASK_FIELDS_VERSION) {

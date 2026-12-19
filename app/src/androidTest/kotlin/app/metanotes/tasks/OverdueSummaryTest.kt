@@ -94,6 +94,17 @@ class OverdueSummaryTest {
     }
 
     @Test
+    fun notificationsHaveTheLogoInTheChosenIconsColour() = runTest {
+        settings.setAppIcon(app.metanotes.data.AppIcon.TEAL)
+        task("Call Anna", 0)
+        summary.refresh()
+        assertEquals(1, shown(1))
+        val n = shade.activeNotifications.single { it.tag == OverdueSummary.TAG }.notification
+        assertEquals(app.metanotes.R.drawable.ic_notification, n.smallIcon.resId)
+        assertEquals(context.getColor(app.metanotes.R.color.icon_teal), n.color)
+    }
+
+    @Test
     fun countsWhatTheBadgeCounts() = runTest {
         val late = task("Pay rent", -3)
         val due = task("Call Anna", 0)

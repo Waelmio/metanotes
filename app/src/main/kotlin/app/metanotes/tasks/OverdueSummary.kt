@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.metanotes.AppActivity
 import app.metanotes.R
+import app.metanotes.data.AppIcon
 import app.metanotes.data.AppSettings
 import app.metanotes.data.Clock
 import app.metanotes.data.OverdueTasks
@@ -95,7 +96,7 @@ class OverdueSummary @Inject constructor(
         val swiped = settings.summarySwiped.first()
         val d = OverdueRules.summary(choice, titles.size, today.toEpochDay(), swiped)
         if (d.swiped != swiped) settings.setSummarySwiped(d.swiped)
-        if (d.show) show(titles) else cancel()
+        if (d.show) show(titles, settings.appIcon.first()) else cancel()
         setMidnightAlarm(if (on) today.plusDays(1) else null)
     }
 
@@ -116,7 +117,7 @@ class OverdueSummary @Inject constructor(
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun show(titles: List<String>) {
+    private fun show(titles: List<String>, icon: AppIcon) {
         if (!manager.areNotificationsEnabled()) return
         if (titles == posted && showing() != null) return
         createChannel()
@@ -138,6 +139,7 @@ class OverdueSummary @Inject constructor(
         )
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(icon.colour))
             .setContentTitle(context.resources.getQuantityString(R.plurals.overdue_summary_title, count, count))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

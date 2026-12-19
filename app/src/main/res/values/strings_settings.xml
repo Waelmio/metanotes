@@ -33,7 +33,18 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_wallpaper">Colours from wallpaper</string>
+    <string name="app_icon">App icon</string>
+    <string name="app_icon_help">Shown on your home screen and in notifications.</string>
+    <string name="app_icon_purple">Purple</string>
+    <string name="app_icon_pink">Pink</string>
+    <string name="app_icon_teal">Teal</string>
+    <string name="app_icon_green">Green</string>
+    <string name="app_icon_yellow">Yellow</string>
+    <string name="app_icon_ask">Use the %1$s icon?</string>
+    <string name="app_icon_ask_text">MetaNotes may close for a moment. On some phones the home-screen shortcut moves or goes away: you then add it again from the app list.</string>
+    <string name="app_icon_change">Change</string>
     <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s · free software</string>
     <string name="settings_licences">Licence and open-source libraries</string>
     <string name="save">Save</string>
 

@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.metanotes.AppActivity
 import app.metanotes.R
 import app.metanotes.backend.ical.VTodo
+import app.metanotes.data.AppIcon
 import app.metanotes.data.db.REMINDING_SNOOZE
 import app.metanotes.data.db.TaskEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,9 +42,9 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
     /**
      * [doneAsks]: Done opens the task page with the "open subtasks" question, as a notification can't ask.
      * [comesBack]: "Keep reminding", so a tap leaves it there. [rangFor]: the reminder's time, see [rangFor].
-     * [quiet]: puts a new version in place of the one showing, without sound.
+     * [icon]: the app icon in use, for the colour. [quiet]: puts a new version in place of the one showing, without sound.
      */
-    fun show(task: TaskEntity, listName: String?, subtasksOpen: Int, subtasksAll: Int, zone: ZoneId, doneAsks: Boolean = false, quiet: Boolean = false, comesBack: Boolean = false, rangFor: Long = REMINDING_SNOOZE) {
+    fun show(task: TaskEntity, listName: String?, subtasksOpen: Int, subtasksAll: Int, zone: ZoneId, doneAsks: Boolean = false, quiet: Boolean = false, comesBack: Boolean = false, rangFor: Long = REMINDING_SNOOZE, icon: AppIcon = AppIcon.PURPLE) {
         if (!enabled()) return
         createChannel()
         val v = VTodo.parse(task.ics, zone)
@@ -65,6 +66,7 @@ class ReminderNotifier @Inject constructor(@param:ApplicationContext private val
         val id = notificationId(task.id)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(icon.colour))
             .setContentTitle(task.summary.ifBlank { context.getString(R.string.untitled) })
             .setContentText(details.ifEmpty { null })
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
